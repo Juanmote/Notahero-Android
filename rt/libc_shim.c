@@ -357,8 +357,12 @@ void X_SDL_ShowSimpleMessageBox(Cpu *c) {
     RET(SDL_ShowSimpleMessageBox((Uint32)A0, (const char *)A1, (const char *)A2, (SDL_Window *)A3));
 }
 void X_SDL_CreateWindow(Cpu *c) {
-    rt_log("SDL_CreateWindow(\"%s\", %d x %d, flags %x)", A0 ? (const char *)A0 : "", (int)A3, (int)A4, (unsigned)A5);
-    SDL_Window *w = SDL_CreateWindow((const char *)A0, (int)A1, (int)A2, (int)A3, (int)A4, (Uint32)A5);
+    Uint32 fl = (Uint32)A5;
+#ifdef __ANDROID__
+    { extern void ov_after_window(void); fl |= SDL_WINDOW_FULLSCREEN_DESKTOP; ov_after_window(); }
+#endif
+    rt_log("SDL_CreateWindow(\"%s\", %d x %d, flags %x)", A0 ? (const char *)A0 : "", (int)A3, (int)A4, (unsigned)fl);
+    SDL_Window *w = SDL_CreateWindow((const char *)A0, (int)A1, (int)A2, (int)A3, (int)A4, fl);
     if (!w) rt_log("SDL_CreateWindow falló: %s", SDL_GetError());
     RET(w);
 }

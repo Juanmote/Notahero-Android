@@ -39,6 +39,12 @@ public class NotAHeroActivity extends SDLActivity {
     protected String[] getArguments() {
         String dir = getIntent().getStringExtra("gamedir");
         File app = getExternalFilesDir(null);
-        return new String[] { dir != null ? dir : "", app != null ? app.getAbsolutePath() : "" };
+        return new String[] { dir != null ? dir : "", app != null ? app.getAbsolutePath() : "",
+            extra("lang"), extra("scale"), extra("smooth") };
+    }
+
+    private String extra(String k) {
+        String v = getIntent().getStringExtra(k);
+        return v != null ? v : "";
     }
 }

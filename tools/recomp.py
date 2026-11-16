@@ -613,7 +613,17 @@ def translate_x87(ins, m, ops, E, L, a):
     return L
 
 # ---------------------------------------------------------------- generación por función
+# funciones del juego sustituidas por código propio (rt/overrides.c)
+OVERRIDES = {
+    0x92cfa0: 'OV_has_app',              # SteamObject::has_app -> DLC siempre disponible
+    0x92c110: 'OV_get_steam_language',   # idioma (sin Steam quedaba vacío = inglés)
+    0x6172f0: 'OV_set_scale_type',       # modo de escalado elegido en el launcher
+    0x616a60: 'OV_set_fullscreen',       # en Android siempre pantalla completa
+}
+
 def gen_function(entry):
+    if entry in OVERRIDES:
+        return '/* sustituida */\nvoid F_%x(Cpu *c) { %s(c); c->r[4] += 8; }' % (entry, OVERRIDES[entry])
     reg = region_of(entry)
     if reg is None:
         return None
@@ -760,6 +770,7 @@ with open(os.path.join(OUT, 'decls.h'), 'w') as h:
     h.write('#define LOAD_() do { %s } while (0)\n' % LOAD_DEF)
     for e in valid: h.write('void F_%x(Cpu *c);\n' % e)
     for n in sorted(set(plt_names.values())): h.write('void I_%s(Cpu *c);\n' % sanitize(n))
+    for n in OVERRIDES.values(): h.write('void %s(Cpu *c);\n' % n)
     h.write('void rt_tailcall(Cpu *c, uint64_t t);\n')
     h.write('double rt_ld80(uint64_t a); void rt_st80(uint64_t a, double v);\n')
 per = (len(valid) + NCH - 1) // NCH

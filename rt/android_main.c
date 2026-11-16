@@ -45,8 +45,15 @@ int SDL_main(int argc, char **argv) {
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     SDL_SetHint(SDL_HINT_THREAD_STACK_SIZE, "33554432");
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    /* opciones del launcher */
+    if (argc > 3 && argv[3][0]) setenv("NAH_LANG", argv[3], 1);
+    if (argc > 4 && argv[4][0]) setenv("NAH_SCALE", argv[4], 1);
+    if (argc > 5 && argv[5][0]) setenv("NAH_SMOOTH", argv[5], 1);
+    rt_log("opciones: idioma=%s escalado=%s filtro=%s", getenv("NAH_LANG") ? getenv("NAH_LANG") : "-",
+           getenv("NAH_SCALE") ? getenv("NAH_SCALE") : "-", getenv("NAH_SMOOTH") ? getenv("NAH_SMOOTH") : "-");
     rt_log("cargando el ejecutable original");
     rt_init_image();
+    { extern void ov_apply_startup(void); ov_apply_startup(); }
     rt_log("ejecutable cargado");
     static char *args[] = { "NotAHero", NULL };
     g_argc = 1; g_argv = args;
