@@ -1,7 +1,7 @@
 #!/bin/bash
 # Empaqueta la APK sin Gradle: javac + d8 + aapt2 + zipalign + apksigner
 set -e
-SDK=${SDK:-/opt/android/sdk}
+SDK=${SDK:-${ANDROID_HOME:-/opt/android/sdk}}
 BT=$SDK/build-tools/35.0.0
 PLAT=$SDK/platforms/android-34/android.jar
 SDL_JAVA=${SDL_JAVA:-/tmp/sdl2/android-project/app/src/main/java}

@@ -40,7 +40,6 @@ jobs:
       - name: Recomp + APK
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-          SDK: ${{ env.ANDROID_HOME }}
         run: scripts/build_apk_all.sh game/bin64/Chowdren
 
       - name: Publicar en la Release (sin artefactos)
