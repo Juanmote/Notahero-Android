@@ -5,7 +5,7 @@ Firma: tipo de retorno + argumentos. i=entero/puntero, f=float, d=double, v=void
 Por defecto: 'i' con 6 enteros (válido para casi todo en x86_64 y arm64, ambos LP64).
 Las funciones marcadas como CUSTOM se implementan a mano en rt/libc_shim.c (nombre X_<import>).
 """
-import sys
+import sys, os
 from elftools.elf.elffile import ELFFile
 
 BIN, OUT = sys.argv[1], sys.argv[2]
@@ -98,3 +98,14 @@ with open(OUT + '/relocs.c', 'w') as f:
         f.write('{ 0x%x, %d, "%s", 0x%x, %d },\n' % (o, t, n, v, a))
     f.write('};\nconst unsigned rt_reloc_count = %d;\n' % len(R))
 print('imports:', len(set(plt_imports)), 'custom:', len([n for n in set(plt_imports) if n in CUSTOM]), 'relocs:', len(R))
+
+# gen/image.h: segmentos LOAD del ELF (se mapean en sus direcciones originales en tiempo de ejecución)
+with open(BIN, 'rb') as f:
+    _e = ELFFile(f)
+    _segs = [s for s in _e.iter_segments() if s['p_type'] == 'PT_LOAD']
+    with open(os.path.join(OUT, 'image.h'), 'w') as o:
+        o.write('#pragma once\n#define IMG_SIZE %d\n#define IMG_NSEG %d\n' % (os.path.getsize(BIN), len(_segs)))
+        o.write('static const struct { uint64_t va, off, filesz, memsz; int flags; } img_seg[] = {\n')
+        for s in _segs:
+            o.write('{ 0x%x, 0x%x, 0x%x, 0x%x, %d },\n' % (s['p_vaddr'], s['p_offset'], s['p_filesz'], s['p_memsz'], s['p_flags']))
+        o.write('};\n')
