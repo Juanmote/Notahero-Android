@@ -1,0 +1,54 @@
+name: Compilar APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión (ej. 0.3)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: NDK r27c
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+          add-to-path: false
+
+      - name: Herramientas
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build patchelf
+          pip install capstone==5.0.9 pyelftools==0.33
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "build-tools;35.0.0" "platforms;android-34" > /dev/null
+
+      - name: Caché de dependencias
+        uses: actions/cache@v4
+        with:
+          path: deps
+          key: deps-${{ hashFiles('scripts/build_deps.sh', 'patches/**') }}
+
+      - name: Binario de Linux (release "binario")
+        run: gh release download binario -p Chowdren -D bin64 && chmod +x bin64/Chowdren
+
+      - name: Recomp + APK
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          SDK: ${{ env.ANDROID_HOME }}
+        run: scripts/build_apk_all.sh bin64/Chowdren
+
+      - name: Publicar en la Release (sin artefactos)
+        run: |
+          V=${{ inputs.version }}
+          cp android/out/NotAHero.apk NotAHero-recomp-v$V.apk
+          gh release create v$V NotAHero-recomp-v$V.apk --title "v$V" --notes "Recomp nativo ARM64 de Not a Hero (Steam, con DLC)." \
+            || gh release upload v$V NotAHero-recomp-v$V.apk --clobber

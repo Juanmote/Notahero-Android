@@ -1,0 +1,8 @@
+gen/
+build/
+build-android/
+android/out/
+deps/
+nah
+*.apk
+Chowdren
