@@ -2,23 +2,41 @@
 #include "shim.h"
 #include "SDL.h"
 #include <unistd.h>
+#include <stdio.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
+
+void rt_log_open(const char *path);
+void rt_log(const char *fmt, ...);
 
 static int g_argc; static char **g_argv;
 static void *game_thread(void *p) {
+    rt_log("arrancando el juego");
     rt_run_main(g_argc, g_argv);
     return NULL;
 }
 
 int SDL_main(int argc, char **argv) {
     const char *dir = argc > 1 && argv[1] && argv[1][0] ? argv[1] : "/sdcard/NotAHero";
+    const char *appdir = argc > 2 && argv[2] && argv[2][0] ? argv[2] : NULL;
+    char path[1024];
+    /* primero el log en Android/data (siempre se puede escribir), luego en la carpeta del juego */
+    if (appdir) { mkdir(appdir, 0777); snprintf(path, sizeof path, "%s/notahero_log.txt", appdir); rt_log_open(path); }
+    snprintf(path, sizeof path, "%s/notahero_log.txt", dir); rt_log_open(path);
+    rt_log("Not a Hero recomp - inicio nativo");
+    rt_log("carpeta del juego: %s", dir);
+    if (appdir) rt_log("carpeta de la app: %s", appdir);
     if (chdir(dir) != 0) {
+        rt_log("no puedo entrar en %s", dir);
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Not a Hero", "No puedo acceder a la carpeta del juego.", NULL);
         return 1;
     }
-    rt_log_open("notahero_log.txt");
-    rt_log("carpeta del juego: %s", dir);
+    /* lo que el juego escribe por consola (cout/printf) también al log */
+    snprintf(path, sizeof path, "%s/notahero_consola.txt", appdir ? appdir : dir);
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); setvbuf(stdout, NULL, _IOLBF, 0); }
     setenv("HOME", dir, 1);
     setenv("LIBGL_ES", "2", 1);
     setenv("LIBGL_GL", "21", 1);
@@ -27,10 +45,9 @@ int SDL_main(int argc, char **argv) {
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     SDL_SetHint(SDL_HINT_THREAD_STACK_SIZE, "33554432");
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    rt_log("cargando el ejecutable original");
     rt_init_image();
+    rt_log("ejecutable cargado");
     static char *args[] = { "NotAHero", NULL };
     g_argc = 1; g_argv = args;
     /* pila grande: las funciones recompiladas anidan como el original */

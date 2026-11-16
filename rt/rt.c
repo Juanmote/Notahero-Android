@@ -21,11 +21,17 @@ extern const struct { const char *imp; const char *host; void **slot; } rt_host_
 
 __thread Cpu *rt_cur;
 
-static FILE *rt_logf;
-void rt_log_open(const char *path) { rt_logf = fopen(path, "w"); }
+static FILE *rt_logf[2];
+static pthread_mutex_t log_mtx = PTHREAD_MUTEX_INITIALIZER;
+/* se puede llamar dos veces: el log se escribe en ambos sitios (carpeta del juego y Android/data) */
+void rt_log_open(const char *path) {
+    for (int i = 0; i < 2; i++) if (!rt_logf[i]) { rt_logf[i] = fopen(path, "w"); return; }
+}
 void rt_log(const char *fmt, ...) {
     va_list ap; va_start(ap, fmt);
-    if (rt_logf) { va_list a2; va_copy(a2, ap); vfprintf(rt_logf, fmt, a2); fputc('\n', rt_logf); fflush(rt_logf); va_end(a2); }
+    pthread_mutex_lock(&log_mtx);
+    for (int i = 0; i < 2; i++) if (rt_logf[i]) { va_list a2; va_copy(a2, ap); vfprintf(rt_logf[i], fmt, a2); fputc('\n', rt_logf[i]); fflush(rt_logf[i]); va_end(a2); }
+    pthread_mutex_unlock(&log_mtx);
 #ifdef __ANDROID__
     __android_log_vprint(ANDROID_LOG_INFO, "NotAHero", fmt, ap);
 #else

@@ -329,7 +329,42 @@ void X_glGetString(Cpu *c) {
 void X_SDL_GL_SetAttribute(Cpu *c) {
 #ifdef __ANDROID__
     int a = (int)A0;
-    if (a == SDL_GL_CONTEXT_PROFILE_MASK || a == SDL_GL_CONTEXT_MAJOR_VERSION || a == SDL_GL_CONTEXT_MINOR_VERSION || a == SDL_GL_CONTEXT_FLAGS) { RET(0); return; }
+    rt_log("SDL_GL_SetAttribute(%d, %d)", a, (int)A1);
+    /* perfil/versión de escritorio, multimuestreo, acumulación, etc.: GLES no los tiene y harían fallar la ventana */
+    if (a == SDL_GL_CONTEXT_PROFILE_MASK || a == SDL_GL_CONTEXT_MAJOR_VERSION || a == SDL_GL_CONTEXT_MINOR_VERSION || a == SDL_GL_CONTEXT_FLAGS
+        || a == SDL_GL_MULTISAMPLEBUFFERS || a == SDL_GL_MULTISAMPLESAMPLES || a == SDL_GL_ACCUM_RED_SIZE || a == SDL_GL_ACCUM_GREEN_SIZE
+        || a == SDL_GL_ACCUM_BLUE_SIZE || a == SDL_GL_ACCUM_ALPHA_SIZE || a == SDL_GL_STEREO || a == SDL_GL_ACCELERATED_VISUAL
+        || a == SDL_GL_FRAMEBUFFER_SRGB_CAPABLE || a == SDL_GL_BUFFER_SIZE || a == SDL_GL_SHARE_WITH_CURRENT_CONTEXT) { RET(0); return; }
+    if (a == SDL_GL_DEPTH_SIZE && (int)A1 > 24) { RET(SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24)); return; }
 #endif
     RET(SDL_GL_SetAttribute((SDL_GLattr)A0, (int)A1));
+}
+
+/* El juego comprueba extensiones de OpenGL de escritorio con SDL. SDL mira el GLES real del
+ * dispositivo (que no las anuncia con esos nombres) y el juego sale con "OpenGL error".
+ * gl4es las implementa, así que se responde con la lista de gl4es y, si falta alguna, se da por buena. */
+void X_SDL_GL_ExtensionSupported(Cpu *c) {
+    const char *e = (const char *)A0;
+    static const unsigned char *(*gs)(unsigned);
+    if (!gs) gs = (const unsigned char *(*)(unsigned))rt_host_sym("glGetString");
+    const char *l = gs ? (const char *)gs(0x1F03) : NULL;
+    int ok = l && e && strstr(l, e);
+    rt_log("extensión pedida: %s -> %s", e ? e : "(null)", ok ? "sí (gl4es)" : "forzada a sí");
+    RET(1);
+}
+void X_SDL_ShowSimpleMessageBox(Cpu *c) {
+    rt_log("MENSAJE DEL JUEGO [%s]: %s", A1 ? (const char *)A1 : "", A2 ? (const char *)A2 : "");
+    RET(SDL_ShowSimpleMessageBox((Uint32)A0, (const char *)A1, (const char *)A2, (SDL_Window *)A3));
+}
+void X_SDL_CreateWindow(Cpu *c) {
+    rt_log("SDL_CreateWindow(\"%s\", %d x %d, flags %x)", A0 ? (const char *)A0 : "", (int)A3, (int)A4, (unsigned)A5);
+    SDL_Window *w = SDL_CreateWindow((const char *)A0, (int)A1, (int)A2, (int)A3, (int)A4, (Uint32)A5);
+    if (!w) rt_log("SDL_CreateWindow falló: %s", SDL_GetError());
+    RET(w);
+}
+void X_SDL_GL_CreateContext(Cpu *c) {
+    SDL_GLContext g = SDL_GL_CreateContext((SDL_Window *)A0);
+    if (!g) rt_log("SDL_GL_CreateContext falló: %s", SDL_GetError());
+    else rt_log("contexto GL creado");
+    RET(g);
 }

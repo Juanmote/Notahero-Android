@@ -87,9 +87,32 @@ public class LauncherActivity extends Activity {
                 + "(En Steam: Propiedades > Compatibilidad > forzar Steam Linux Runtime, o descarga el depot de Linux).");
             return;
         }
-        Intent i = new Intent(this, NotAHeroActivity.class);
-        i.putExtra("gamedir", g.getAbsolutePath());
-        startActivity(i);
-        finish();
+        if (loading) return;
+        loading = true;
+        final File game = g;
+        info.setText("Cargando Not a Hero...\n\n(la primera vez puede tardar un poco)");
+        /* las librerías se cargan aquí, fuera del hilo principal: libmain es muy grande y
+         * cargarla en el hilo de la interfaz dejaba la pantalla en negro hasta el aviso de "esperar o cerrar" */
+        new Thread(new Runnable() { public void run() {
+            String err = null;
+            File logdir = getExternalFilesDir(null);
+            try {
+                NotAHeroActivity.startLogcat(logdir, game);
+                for (String lib : new String[] { "SDL2", "openal", "main" }) System.loadLibrary(lib);
+            } catch (Throwable t) {
+                err = t.toString();
+                NotAHeroActivity.writeText(new File(logdir, "notahero_error.txt"), err);
+                NotAHeroActivity.writeText(new File(game, "notahero_error.txt"), err);
+            }
+            final String e = err;
+            runOnUiThread(new Runnable() { public void run() {
+                if (e != null) { loading = false; info.setText("Error cargando las librerías:\n\n" + e); return; }
+                Intent i = new Intent(LauncherActivity.this, NotAHeroActivity.class);
+                i.putExtra("gamedir", game.getAbsolutePath());
+                startActivity(i);
+                finish();
+            } });
+        } }).start();
     }
+    private boolean loading;
 }
