@@ -34,5 +34,7 @@ if [ ! -f "$KS" ]; then
     keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias nah \
         -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=NotAHero Recomp" >/dev/null 2>&1
 fi
-$BT/apksigner sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out $OUT/NotAHero.apk $OUT/aligned.apk
+KS_PASS=${KS_PASS:-android}; KEY_PASS=${KEY_PASS:-$KS_PASS}
+ALIAS_OPT=""; [ -n "$KEY_ALIAS" ] && ALIAS_OPT="--ks-key-alias $KEY_ALIAS"
+$BT/apksigner sign --ks "$KS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" $ALIAS_OPT --out $OUT/NotAHero.apk $OUT/aligned.apk
 ls -la $OUT/NotAHero.apk

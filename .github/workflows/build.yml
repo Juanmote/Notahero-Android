@@ -37,6 +37,24 @@ jobs:
           path: deps
           key: deps-${{ hashFiles('scripts/build_deps.sh', 'patches/**') }}
 
+      - name: Clave de firma (secretos del repo; si no hay, la del proyecto)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.SIGNING_KEY || secrets.KEYSTORE || secrets.RELEASE_KEYSTORE || secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_FILE }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD || secrets.KEY_STORE_PASSWORD || secrets.STORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD || secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.ALIAS || secrets.SIGNING_KEY_ALIAS || secrets.KEYSTORE_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD || secrets.SIGNING_KEY_PASSWORD || secrets.KEY_PASS }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > $RUNNER_TEMP/release.jks
+            echo "KS=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
+            echo "KS_PASS=$KS_PASS" >> $GITHUB_ENV
+            [ -n "$KEY_ALIAS" ] && echo "KEY_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
+            echo "KEY_PASS=${KEY_PASS:-$KS_PASS}" >> $GITHUB_ENV
+            echo "Firmando con la clave de los secretos"
+          else
+            echo "No hay secretos de firma: se usa android/debug.keystore"
+          fi
+
       - name: Recomp + APK
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
