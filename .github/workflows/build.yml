@@ -37,14 +37,11 @@ jobs:
           path: deps
           key: deps-${{ hashFiles('scripts/build_deps.sh', 'patches/**') }}
 
-      - name: Binario de Linux (release "binario")
-        run: gh release download binario -p Chowdren -D bin64 && chmod +x bin64/Chowdren
-
       - name: Recomp + APK
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
           SDK: ${{ env.ANDROID_HOME }}
-        run: scripts/build_apk_all.sh bin64/Chowdren
+        run: scripts/build_apk_all.sh game/bin64/Chowdren
 
       - name: Publicar en la Release (sin artefactos)
         run: |

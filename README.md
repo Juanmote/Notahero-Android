@@ -14,7 +14,7 @@ Si algo falla, en la carpeta del juego queda `notahero_log.txt`.
 
 ## Compilar
 Actions → **Compilar APK** → *Run workflow* con el número de versión. La APK se sube directamente a la Release (sin artefactos).
-El binario de Linux se toma de la release `binario` del repo.
+El binario de Linux está en `game/bin64/Chowdren` (repo privado; es tu copia).
 
 ## Estructura
 - `tools/recomp.py` — recompilador x86_64 → C
