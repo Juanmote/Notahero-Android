@@ -11,8 +11,6 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -93,8 +91,8 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        NotAHeroApp.trace("launcher: abriendo");
         prefs = getSharedPreferences("opciones", MODE_PRIVATE);
-        hideBars();
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(Color.BLACK);
         sv.setFillViewport(true);
@@ -138,28 +136,27 @@ public class LauncherActivity extends Activity {
         setContentView(sv);
         getExternalFilesDir(null); /* crea la carpeta de la app */
         new File(Environment.getExternalStorageDirectory(), "NotAHero").mkdirs();
+        NotAHeroApp.trace("launcher: pantalla creada");
     }
     private Button retryButton;
 
     private void hideBars() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController c = getWindow().getInsetsController();
-            if (c != null) {
-                c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            }
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-        }
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean f) {
+        super.onWindowFocusChanged(f);
+        if (f) hideBars();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        hideBars();
         check();
+        NotAHeroApp.trace("launcher: visible (" + info.getText().toString().split("\n")[0] + ")");
     }
 
     private File game;
@@ -201,6 +198,7 @@ public class LauncherActivity extends Activity {
         final File g = game;
         String lang = prefs.getString("lang", "auto");
         if (lang.equals("auto")) lang = systemLanguage();
+        NotAHeroApp.trace("JUGAR pulsado");
         final String fLang = lang, fScale = prefs.getString("scale", "0"), fSmooth = prefs.getString("smooth", "1");
         info.setText("Cargando Not a Hero...\n\n(la primera vez puede tardar un poco)");
         /* las librerías se cargan aquí, fuera del hilo principal: libmain es muy grande y
@@ -210,7 +208,11 @@ public class LauncherActivity extends Activity {
             File logdir = getExternalFilesDir(null);
             try {
                 NotAHeroActivity.startLogcat(logdir, g);
-                for (String lib : new String[] { "SDL2", "openal", "main" }) System.loadLibrary(lib);
+                for (String lib : new String[] { "SDL2", "openal", "main" }) {
+                    NotAHeroApp.trace("cargando lib" + lib + ".so");
+                    System.loadLibrary(lib);
+                }
+                NotAHeroApp.trace("librerías cargadas");
             } catch (Throwable t) {
                 err = t.toString();
                 NotAHeroActivity.writeText(new File(logdir, "notahero_error.txt"), err);

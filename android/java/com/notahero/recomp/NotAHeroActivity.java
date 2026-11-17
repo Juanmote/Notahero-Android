@@ -26,8 +26,21 @@ public class NotAHeroActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle b) {
         String dir = getIntent().getStringExtra("gamedir");
+        NotAHeroApp.trace("abriendo el juego");
         startLogcat(getExternalFilesDir(null), new File(dir != null ? dir : "/sdcard/NotAHero"));
         super.onCreate(b);
+        NotAHeroApp.trace("SDL iniciado");
+    }
+
+    /* SDL espera en onDestroy a que termine el hilo del juego, sin límite: si el juego no sale,
+     * el proceso se queda colgado y la siguiente vez que abres la app sale "esperar o cerrar".
+     * Al cerrar la actividad se termina el proceso directamente. */
+    @Override
+    protected void onDestroy() {
+        NotAHeroApp.trace("juego cerrado: fin del proceso");
+        if (logcat != null) try { logcat.destroy(); } catch (Throwable t) { }
+        android.os.Process.killProcess(android.os.Process.myPid());
+        System.exit(0);
     }
 
     @Override
