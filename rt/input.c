@@ -22,10 +22,17 @@
 
 static volatile int touch_mask;
 static int virt_index = -1;
+/* vibraciones extra: botón SDL de deslizar y de recargar (según Profile.ini), -1 = ninguna */
+static volatile int vib_slide = -1, vib_reload = -1;
+static void rumble(float strength, unsigned ms);
 
 #ifdef __ANDROID__
 JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeTouch(JNIEnv *env, jclass cls, jint mask) {
     touch_mask = mask;
+}
+JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeVibe(JNIEnv *env, jclass cls, jint slide, jint reload) {
+    vib_slide = slide;
+    vib_reload = reload;
 }
 #endif
 
@@ -61,6 +68,15 @@ void X_SDL_GameControllerGetButton(Cpu *c) {
     if (!v) {
         if (A0) v = SDL_GameControllerGetButton((SDL_GameController *)A0, (SDL_GameControllerButton)b);
         if (!v) FOR_PADS(gc) if (SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)b)) { v = 1; break; }
+    }
+    /* al empezar a pulsar deslizar: vibración larga; recargar: una breve */
+    static unsigned char last[32];
+    if (b >= 0 && b < 32) {
+        if (v && !last[b]) {
+            if (b == vib_slide) rumble(0.55f, 420);
+            else if (b == vib_reload) rumble(0.35f, 45);
+        }
+        last[b] = (unsigned char)v;
     }
     RET(v);
 }

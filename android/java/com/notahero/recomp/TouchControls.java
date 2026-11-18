@@ -16,7 +16,7 @@ import java.io.FileReader;
 
 /* Controles táctiles dibujados con los gráficos del boceto (res/drawable-nodpi/tc_*).
  * Las posiciones están en coordenadas del boceto (2576x1438) y se escalan a la pantalla:
- * cruceta abajo a la izquierda, botones de acción abajo a la derecha, RESET y MENU arriba en el centro.
+ * cruceta abajo a la izquierda, botones de acción abajo a la derecha (2x2), RESET y MENU arriba en el centro.
  * Cada botón pulsa el botón del mando que el juego tiene asignado a esa acción (Bin/Profile.ini),
  * y el estado se manda al código nativo, que lo suma al del mando (virtual o físico). */
 public class TouchControls extends View {
@@ -31,9 +31,11 @@ public class TouchControls extends View {
     /* valores por defecto del juego (mando "X360 Controller"): X, B, A, RB, Back, Start */
     static final int[] ACT_DEF = { 3, 2, 1, 6, 7, 8 };
     /* centro y radio de cada círculo, centro de su etiqueta (coordenadas del boceto) */
-    static final float[][] RING = { { 2275, 295, 242 }, { 1814, 612, 215 }, { 1654, 1127, 205 }, { 2265, 1041, 262 },
+    /* grupo derecho en cuadrícula: abajo DISPARAR (izq.) y DESLIZAR (der.); encima RECARGAR (sobre disparar) y LANZAR */
+    static final float[][] RING = { { 1720, 1090, 262 }, { 1760, 470, 215 }, { 2275, 1070, 232 }, { 2290, 470, 215 },
         { 1143, 198, 146 }, { 1530, 203, 162 } };
-    static final float[][] LABEL = { { 2275, 587 }, { 1821, 871 }, { 1653, 1376 }, { 2258, 1356 }, { 1143, 388 }, { 1530, 397 } };
+    /* centro de la etiqueta de cada botón (MENU no lleva: la palabra va dentro del círculo) */
+    static final float[][] LABEL = { { 1720, 1398 }, { 1760, 731 }, { 2275, 1348 }, { 2290, 731 }, { 1143, 388 }, { 1530, 397 } };
     static final int GROUP_RIGHT = 0, GROUP_TOP = 1;
     static final int[] GROUP = { 0, 0, 0, 0, 1, 1 };
     /* cruceta: bitmap cubre (50,120)-(1184,1297); centro de la cruz */
@@ -70,8 +72,8 @@ public class TouchControls extends View {
         dpad = load(c, "tc_dpad", o);
         ring = load(c, "tc_ring", o);
         for (int i = 0; i < 6; i++) {
-            label[i] = load(c, "tc_lbl_" + ACT[i], o);
-            icon[i] = i < 4 ? load(c, "tc_ic_" + ACT[i], o) : null;
+            label[i] = i == 5 ? null : load(c, "tc_lbl_" + ACT[i], o);
+            icon[i] = load(c, "tc_ic_" + ACT[i], o);
         }
         paint.setAlpha(alpha);
         labelPaint.setAlpha(Math.min(255, alpha + 70));
@@ -90,6 +92,12 @@ public class TouchControls extends View {
 
     /* Lee la asignación de botones del juego. Si no hay configuración propia (SETUP=0) usa la de por defecto. */
     void readMapping() {
+        int[] m = mapping(gameDir);
+        for (int i = 0; i < 6; i++) actBtn[i] = m[i];
+    }
+
+    /* botón SDL de cada acción (shoot, reload, slide, throw, reset, menu) */
+    static int[] mapping(File gameDir) {
         int[] v = ACT_DEF.clone();
         File f = null;
         for (String n : new String[] { "Bin/Profile.ini", "Bin/Profile.INI", "bin/profile.ini" }) {
@@ -119,7 +127,9 @@ public class TouchControls extends View {
                 if (setup) for (int i = 0; i < 6; i++) if (got[i] >= 1 && got[i] <= 11) v[i] = got[i];
             } catch (Exception e) { }
         }
-        for (int i = 0; i < 6; i++) actBtn[i] = CHOW_TO_SDL[v[i]];
+        int[] out = new int[6];
+        for (int i = 0; i < 6; i++) out[i] = CHOW_TO_SDL[v[i]];
+        return out;
     }
 
     void setShown(boolean s) {
@@ -139,9 +149,9 @@ public class TouchControls extends View {
         /* cruceta: esquina inferior izquierda */
         lx = m - DP_X0 * u;
         ly = h - m - DP_Y1 * u;
-        /* botones: esquina inferior derecha (borde derecho 2518, inferior 1408 en el boceto) */
-        rx = w - m - 2530 * u;
-        ry = h - m - 1410 * u;
+        /* botones: esquina inferior derecha (borde derecho 2505, inferior 1437) */
+        rx = w - m - 2520 * u;
+        ry = h - m - 1440 * u;
         /* RESET y MENU: arriba en el centro (grupo de 1002 a 1692) */
         tx = w / 2f - 1347 * u;
         ty = m * 0.5f - 52 * u;
@@ -170,8 +180,10 @@ public class TouchControls extends View {
             Paint p = actDown[i] ? lit : paint;
             if (ring != null) { r.set(cx - rad, cy - rad, cx + rad, cy + rad); c.drawBitmap(ring, null, r, p); }
             if (icon[i] != null) {
-                float ir = rad * 0.62f;
-                r.set(cx - ir, cy - ir, cx + ir, cy + ir);
+                /* los iconos cuadrados ocupan el centro; la palabra MENU, casi todo el ancho */
+                float iw = rad * (i == 5 ? 0.78f : i == 4 ? 0.58f : 0.66f);
+                float ih = iw * icon[i].getHeight() / icon[i].getWidth();
+                r.set(cx - iw, cy - ih, cx + iw, cy + ih);
                 c.drawBitmap(icon[i], null, r, p);
             }
             if (label[i] != null) {

@@ -23,6 +23,8 @@ public class NotAHeroActivity extends SDLActivity {
 
     /* estado de los controles táctiles -> código nativo (se suma al del mando) */
     static native void nativeTouch(int mask);
+    /* botones (SDL) de deslizar y recargar para sus vibraciones; -1 = sin vibración extra */
+    static native void nativeVibe(int slide, int reload);
 
     static void writeText(File f, String s) {
         try { FileOutputStream o = new FileOutputStream(f); o.write(s.getBytes("UTF-8")); o.close(); } catch (Throwable t) { }
@@ -47,7 +49,13 @@ public class NotAHeroActivity extends SDLActivity {
         File gd = new File(dir != null ? dir : "/sdcard/NotAHero");
         startLogcat(getExternalFilesDir(null), gd);
         super.onCreate(b);
-        vibrate = !"0".equals(extra("vibrate"));
+        String vm = extra("vibrate");
+        vibrate = !"0".equals(vm);
+        /* "1" = completa (también al deslizar y recargar), "2" = solo la que pide el juego */
+        try {
+            if (vibrate && !"2".equals(vm)) { int[] m = TouchControls.mapping(gd); nativeVibe(m[2], m[1]); }
+            else nativeVibe(-1, -1);
+        } catch (Throwable t) { }
         touchMode = extra("touch");
         if (touchMode.isEmpty()) touchMode = "auto";
         if (!touchMode.equals("off") && mLayout != null) {
