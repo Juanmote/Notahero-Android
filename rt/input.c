@@ -1,0 +1,121 @@
+/* Entrada y vibración.
+ *
+ * Controles táctiles: el overlay de Java manda una máscara de botones SDL_GameController (nativeTouch).
+ * El juego (Chowdren) solo lee un mando, el último que se conecta (selected_joy), y lo consulta cada
+ * frame con SDL_GameControllerGetButton/GetAxis. Por eso:
+ *   - al iniciar los mandos se conecta un mando virtual, para que el juego tenga mando aunque no haya ninguno;
+ *   - GetButton/GetAxis devuelven la suma de TODOS los mandos abiertos más los táctiles, así da igual
+ *     cuál haya elegido el juego (el virtual o el físico).
+ *
+ * Vibración: el juego usa SDL_Haptic sobre el mando, que en Android no existe para mandos.
+ * Se simula un dispositivo háptico y SDL_HapticRumblePlay se pasa a Java (NotAHeroActivity.rumble). */
+#include "shim.h"
+#include "SDL.h"
+#include <string.h>
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
+
+#define A0 c->r[7]
+#define A1 c->r[6]
+#define RET(v) (c->r[0] = (uint64_t)(v))
+
+static volatile int touch_mask;
+static int virt_index = -1;
+
+#ifdef __ANDROID__
+JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeTouch(JNIEnv *env, jclass cls, jint mask) {
+    touch_mask = mask;
+}
+#endif
+
+/* SDL_InitSubSystem: tras iniciar los mandos, conecta el virtual (una vez) */
+void X_SDL_InitSubSystem(Cpu *c) {
+    Uint32 flags = (Uint32)A0;
+    int r = SDL_InitSubSystem(flags);
+    if (r == 0 && (flags & SDL_INIT_JOYSTICK) && virt_index < 0) {
+        SDL_VirtualJoystickDesc d;
+        SDL_zero(d);
+        d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+        d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+        d.naxes = SDL_CONTROLLER_AXIS_MAX;
+        d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+        d.name = "Controles tactiles";
+        virt_index = SDL_JoystickAttachVirtualEx(&d);
+        rt_log("mando virtual (táctil): %s (índice %d)", virt_index >= 0 ? "conectado" : SDL_GetError(), virt_index);
+        for (int i = 0; i < SDL_NumJoysticks(); i++)
+            rt_log("  mando %d: %s%s", i, SDL_JoystickNameForIndex(i), SDL_IsGameController(i) ? "" : " (sin mapeo de mando)");
+    }
+    RET(r);
+}
+
+/* recorre los mandos que el juego tiene abiertos */
+#define FOR_PADS(gc) \
+    for (int _i = 0, _n = SDL_NumJoysticks(); _i < _n; _i++) \
+        for (SDL_GameController *gc = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(_i)); gc; gc = NULL)
+
+void X_SDL_GameControllerGetButton(Cpu *c) {
+    int b = (int)A1;
+    int v = 0;
+    if (b >= 0 && b < 32 && (touch_mask >> b) & 1) v = 1;
+    if (!v) {
+        if (A0) v = SDL_GameControllerGetButton((SDL_GameController *)A0, (SDL_GameControllerButton)b);
+        if (!v) FOR_PADS(gc) if (SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)b)) { v = 1; break; }
+    }
+    RET(v);
+}
+
+void X_SDL_GameControllerGetAxis(Cpu *c) {
+    int a = (int)A1;
+    int best = A0 ? SDL_GameControllerGetAxis((SDL_GameController *)A0, (SDL_GameControllerAxis)a) : 0;
+    FOR_PADS(gc) {
+        int v = SDL_GameControllerGetAxis(gc, (SDL_GameControllerAxis)a);
+        if ((v < 0 ? -v : v) > (best < 0 ? -best : best)) best = v;
+    }
+    int m = touch_mask;
+    if (a == SDL_CONTROLLER_AXIS_LEFTX) {
+        if (m & (1 << SDL_CONTROLLER_BUTTON_DPAD_LEFT)) best = -32768;
+        if (m & (1 << SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) best = 32767;
+    } else if (a == SDL_CONTROLLER_AXIS_LEFTY) {
+        if (m & (1 << SDL_CONTROLLER_BUTTON_DPAD_UP)) best = -32768;
+        if (m & (1 << SDL_CONTROLLER_BUTTON_DPAD_DOWN)) best = 32767;
+    }
+    RET((int64_t)(int16_t)best);
+}
+
+/* ================= vibración ================= */
+static void rumble(float strength, unsigned ms) {
+    static int logged;
+    if (logged < 3) { logged++; rt_log("vibración: fuerza %.2f, %u ms", strength, ms); }
+#ifdef __ANDROID__
+    static jclass cls; static jmethodID mid;
+    JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+    if (!env) return;
+    if (!cls) {
+        jobject act = (jobject)SDL_AndroidGetActivity();
+        if (!act) return;
+        jclass k = (*env)->GetObjectClass(env, act);
+        cls = (jclass)(*env)->NewGlobalRef(env, k);
+        mid = (*env)->GetStaticMethodID(env, cls, "rumble", "(FI)V");
+        (*env)->DeleteLocalRef(env, k);
+        (*env)->DeleteLocalRef(env, act);
+        if (!mid) { (*env)->ExceptionClear(env); rt_log("vibración: no encuentro NotAHeroActivity.rumble"); return; }
+    }
+    if (!mid) return;
+    if (ms == SDL_HAPTIC_INFINITY || ms > 1500) ms = 1500;
+    (*env)->CallStaticVoidMethod(env, cls, mid, (jfloat)strength, (jint)ms);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+#endif
+}
+
+/* el mando "tiene" vibración: el juego usa el camino simple (RumbleInit + RumblePlay) */
+void X_SDL_JoystickIsHaptic(Cpu *c) { RET(1); }
+void X_SDL_HapticOpenFromJoystick(Cpu *c) { RET(A0 ? A0 : 1); }
+void X_SDL_HapticClose(Cpu *c) { RET(0); }
+void X_SDL_HapticEffectSupported(Cpu *c) { RET(0); }
+void X_SDL_HapticNewEffect(Cpu *c) { RET(-1); }
+void X_SDL_HapticRunEffect(Cpu *c) { RET(-1); }
+void X_SDL_HapticUpdateEffect(Cpu *c) { RET(-1); }
+void X_SDL_HapticRumbleSupported(Cpu *c) { RET(1); }
+void X_SDL_HapticRumbleInit(Cpu *c) { RET(0); }
+void X_SDL_HapticRumblePlay(Cpu *c) { rumble(c->x[0].f32[0], (unsigned)A1); RET(0); }

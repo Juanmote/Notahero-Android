@@ -34,6 +34,14 @@ public class LauncherActivity extends Activity {
     private static final String[] SCALE_NAME = { "Ajustar (mantiene la proporción, con bandas)", "Píxel perfecto (escala entera)", "Estirar a toda la pantalla" };
     private static final String[] SMOOTH_ID = { "1", "0" };
     private static final String[] SMOOTH_NAME = { "Suavizado del juego (nítido)", "Píxel duro (sin filtro)" };
+    private static final String[] TOUCH_ID = { "auto", "always", "off" };
+    private static final String[] TOUCH_NAME = { "Automáticos (se ocultan al usar el mando)", "Siempre visibles", "Desactivados" };
+    private static final String[] TSIZE_ID = { "0.42", "0.52", "0.64" };
+    private static final String[] TSIZE_NAME = { "Pequeños", "Medianos", "Grandes" };
+    private static final String[] TALPHA_ID = { "90", "150", "210" };
+    private static final String[] TALPHA_NAME = { "Muy transparentes", "Semitransparentes", "Poco transparentes" };
+    private static final String[] VIB_ID = { "1", "0" };
+    private static final String[] VIB_NAME = { "Activada", "Desactivada" };
 
     private File[] candidates() {
         File ext = getExternalFilesDir(null);
@@ -121,6 +129,10 @@ public class LauncherActivity extends Activity {
         options.addView(cycler("Idioma", "lang", LANG_ID, LANG_NAME, "auto"));
         options.addView(cycler("Pantalla", "scale", SCALE_ID, SCALE_NAME, "0"));
         options.addView(cycler("Filtro", "smooth", SMOOTH_ID, SMOOTH_NAME, "1"));
+        options.addView(cycler("Controles táctiles", "touch", TOUCH_ID, TOUCH_NAME, "auto"));
+        options.addView(cycler("Tamaño de los controles", "tsize", TSIZE_ID, TSIZE_NAME, "0.52"));
+        options.addView(cycler("Transparencia", "talpha", TALPHA_ID, TALPHA_NAME, "150"));
+        options.addView(cycler("Vibración", "vibrate", VIB_ID, VIB_NAME, "1"));
         play = new Button(this);
         play.setText("JUGAR");
         play.setTextSize(22);
@@ -226,6 +238,7 @@ public class LauncherActivity extends Activity {
                 i.putExtra("lang", fLang);
                 i.putExtra("scale", fScale);
                 i.putExtra("smooth", fSmooth);
+                for (String k : new String[] { "touch", "tsize", "talpha", "vibrate" }) i.putExtra(k, prefs.getString(k, ""));
                 startActivity(i);
                 finish();
             } });
