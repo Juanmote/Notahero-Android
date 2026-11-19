@@ -17,6 +17,6 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add android/res/drawable-nodpi/logro_*.jpg
+          git add android/res/drawable-nodpi/ || true
           git commit -m "Iconos de los logros (descargados de Steam)" || echo "sin cambios"
           git push

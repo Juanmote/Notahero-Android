@@ -8,8 +8,16 @@ NAMES = {"KEY TO THE CITY":"MAYOR","HEAD OF STATE":"PRIMINISTER","I'M THE KING":
 out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 req = urllib.request.Request("https://steamcommunity.com/stats/274270/achievements/?l=english", headers={"User-Agent": "Mozilla/5.0"})
 page = urllib.request.urlopen(req, timeout=60).read().decode("utf-8", "replace")
-rows = re.findall(r'<img src="([^"]+\.jpg)"[^>]*>.*?<h3>(.*?)</h3>', page, re.S)
+print(len(page), "bytes")
+# cada icono (.jpg de la app) y el primer <h3> que le sigue
+rows = []
+for m in re.finditer(r'(https://[^"\' ]+/apps/274270/[0-9a-f]+\.jpg)', page):
+    h = re.search(r'<h3[^>]*>(.*?)</h3>', page[m.end():m.end() + 2000], re.S)
+    if h: rows.append((m.group(1), re.sub(r'<[^>]+>', '', h.group(1))))
 print(len(rows), "filas")
+if not rows:
+    i = page.find("achieve")
+    print(page[:1500] if i < 0 else page[max(0, i - 500):i + 2500])
 got = 0
 for url, name in rows:
     name = html.unescape(name).strip().upper()
