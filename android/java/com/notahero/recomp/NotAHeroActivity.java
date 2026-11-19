@@ -157,6 +157,14 @@ public class NotAHeroActivity extends SDLActivity {
         } catch (Throwable t) { }
     }
 
+    /* La llama el código nativo al desbloquear un logro (rt/gameplay.c) */
+    public static void achievement(String id) {
+        final NotAHeroActivity a = self;
+        if (a == null || a.mLayout == null) return;
+        NotAHeroApp.trace("logro: " + id);
+        Achievements.show(a, a.mLayout, id);
+    }
+
     private static void stopAll() {
         Vibrator v = (Vibrator) self.getSystemService(Context.VIBRATOR_SERVICE);
         if (v != null) v.cancel();
@@ -183,7 +191,8 @@ public class NotAHeroActivity extends SDLActivity {
         String dir = getIntent().getStringExtra("gamedir");
         File app = getExternalFilesDir(null);
         return new String[] { dir != null ? dir : "", app != null ? app.getAbsolutePath() : "",
-            extra("lang"), extra("scale"), extra("smooth"), extra("filter"), extra("color"), extra("bright") };
+            extra("lang"), extra("scale"), extra("smooth"), extra("filter"), extra("color"), extra("bright"),
+            extra("ff"), extra("dialog"), extra("god"), extra("ammo") };
     }
 
     private String extra(String k) {

@@ -619,6 +619,12 @@ OVERRIDES = {
     0x92c110: 'OV_get_steam_language',   # idioma (sin Steam quedaba vacío = inglés)
     0x6172f0: 'OV_set_scale_type',       # modo de escalado elegido en el launcher
     0x616a60: 'OV_set_fullscreen',       # en Android siempre pantalla completa
+    0x92c710: 'OV_unlock_achievement',   # SteamObject::unlock_achievement -> logros propios (rt/gameplay.c)
+}
+# funciones envueltas: el original se genera como F_<dir>_orig y F_<dir> llama al envoltorio,
+# que puede llamar al original las veces que quiera (rt/gameplay.c)
+WRAPS = {
+    0x635490: 'WR_frame_update',         # Frame::update -> avance rápido, diálogos rápidos y trucos
 }
 
 def gen_function(entry):
@@ -659,7 +665,7 @@ def gen_function(entry):
     lines = []
     name = names.get(entry, '')
     lines.append('/* %s */' % name.replace('*/', '* /'))
-    lines.append('void F_%x(Cpu *c) {' % entry)
+    lines.append('void F_%x%s(Cpu *c) {' % (entry, '_orig' if entry in WRAPS else ''))
     lines.append('uint64_t ' + ', '.join(REG64) + '; LOAD_();')
     lines.append('int cf = 0, zf = 0, sf = 0, of = 0, pf = 0; (void)cf; (void)zf; (void)sf; (void)of; (void)pf;')
     if entry in labels:
@@ -732,6 +738,8 @@ def gen_function(entry):
         else:
             lines.append('rt_unimpl(c, 0x%x, "fin de función"); return;' % last)
     lines.append('}')
+    if entry in WRAPS:
+        lines.append('/* envuelta */\nvoid F_%x(Cpu *c) { %s(c); }' % (entry, WRAPS[entry]))
     return '\n'.join(lines).replace('RETADDR', '0')
 
 def sanitize(n): return n.replace('.', '_').replace('@', '_')
@@ -771,6 +779,7 @@ with open(os.path.join(OUT, 'decls.h'), 'w') as h:
     for e in valid: h.write('void F_%x(Cpu *c);\n' % e)
     for n in sorted(set(plt_names.values())): h.write('void I_%s(Cpu *c);\n' % sanitize(n))
     for n in OVERRIDES.values(): h.write('void %s(Cpu *c);\n' % n)
+    for e, n in WRAPS.items(): h.write('void %s(Cpu *c);\nvoid F_%x_orig(Cpu *c);\n' % (n, e))
     h.write('void rt_tailcall(Cpu *c, uint64_t t);\n')
     h.write('double rt_ld80(uint64_t a); void rt_st80(uint64_t a, double v);\n')
 per = (len(valid) + NCH - 1) // NCH

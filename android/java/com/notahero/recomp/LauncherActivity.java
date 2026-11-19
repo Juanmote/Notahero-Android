@@ -67,6 +67,13 @@ public class LauncherActivity extends Activity {
     /* 1 completa (también al deslizar y recargar), 2 solo la que pide el juego, 0 nada */
     private static final String[] VIB_ID = { "1", "2", "0" };
     private static final String[] VIB_NAME = { "Completa", "Solo del juego", "Desactivada" };
+    /* juego: factor de velocidad de los diálogos y del avance rápido (mantener RT); trucos */
+    private static final String[] DIALOG_ID = { "1", "2", "4" };
+    private static final String[] DIALOG_NAME = { "Normales", "Rápidos (x2)", "Muy rápidos (x4)" };
+    private static final String[] FF_ID = { "0", "2", "3", "4" };
+    private static final String[] FF_NAME = { "Desactivado", "x2 con RT", "x3 con RT", "x4 con RT" };
+    private static final String[] ONOFF_ID = { "0", "1" };
+    private static final String[] ONOFF_NAME = { "No", "Sí" };
 
     private File[] candidates() {
         File ext = getExternalFilesDir(null);
@@ -262,10 +269,12 @@ public class LauncherActivity extends Activity {
         play.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launch(); } });
 
         int smallH = Math.round(sh * (wide ? 0.095f : 0.075f));
-        int smallW = Math.round(Math.min(sw * 0.2f, playW * 0.62f));
+        int smallW = Math.round(Math.min(sw * 0.175f, playW * 0.62f));
         mImagen = menuButton("IMAGEN", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openImagen(); } });
         mControles = menuButton("CONTROLES", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openControles(); } });
         mPartida = menuButton("PARTIDA", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openPartida(); } });
+        mJuego = menuButton("JUEGO", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openJuego(); } });
+        mLogros = menuButton("LOGROS", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openLogros(); } });
 
         options = new LinearLayout(this);
         options.setOrientation(LinearLayout.VERTICAL);
@@ -276,7 +285,7 @@ public class LauncherActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        for (Button bt : new Button[] { mImagen, mControles, mPartida }) {
+        for (Button bt : new Button[] { mImagen, mControles, mJuego, mLogros, mPartida }) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(smallW, smallH);
             lp.setMargins(m / 2, m / 2, m / 2, 0);
             row.addView(bt, lp);
@@ -325,7 +334,7 @@ public class LauncherActivity extends Activity {
     private Button retryButton;
     private LinearLayout panel;
     private FrameLayout sub;
-    private Button mImagen, mControles, mPartida, subOpener;
+    private Button mImagen, mControles, mPartida, mJuego, mLogros, subOpener;
     private Preview preview;
     private ImageView previewView;
     private TextView previewNote;
@@ -484,6 +493,89 @@ public class LauncherActivity extends Activity {
         openPanel("CONTROLES", opts, mControles);
     }
 
+    private void openJuego() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout a = column(), b = column();
+        a.addView(cycler("Diálogos", "dialog", DIALOG_ID, DIALOG_NAME, "1"));
+        a.addView(cycler("Avance rápido", "ff", FF_ID, FF_NAME, "3"));
+        b.addView(cycler("Invulnerable", "god", ONOFF_ID, ONOFF_NAME, "0"));
+        b.addView(cycler("Munición infinita", "ammo", ONOFF_ID, ONOFF_NAME, "0"));
+        content.addView(a);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
+        bl.leftMargin = Math.round(screenH * 0.03f);
+        content.addView(b, bl);
+        LinearLayout all = column();
+        all.addView(content);
+        TextView note = new TextView(this);
+        note.setText("Avance rápido: mantén el gatillo derecho (RT) durante la partida.\nLos diálogos rápidos se aplican en las charlas de BunnyLord antes y después de cada misión.");
+        note.setTextColor(Color.rgb(220, 200, 230));
+        note.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.026f);
+        note.setGravity(Gravity.CENTER);
+        note.setPadding(0, screenH / 60, 0, 0);
+        all.addView(note, new LinearLayout.LayoutParams(Math.round(btnW * 2.1f), -2));
+        openPanel("JUEGO", all, mJuego);
+    }
+
+    /* lista de logros: desbloqueados en amarillo con la fecha, el resto en gris */
+    private void openLogros() {
+        java.util.Map<String, String> got = Achievements.unlocked(this);
+        int n = 0;
+        for (String id : Achievements.ID) if (got.containsKey(id)) n++;
+        LinearLayout all = column();
+        TextView count = new TextView(this);
+        count.setText(n + " de " + Achievements.ID.length + " desbloqueados");
+        count.setTextColor(Color.WHITE);
+        count.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.032f);
+        count.setGravity(Gravity.CENTER);
+        count.setPadding(0, 0, 0, screenH / 80);
+        all.addView(count, new LinearLayout.LayoutParams(-1, -2));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(true);
+        LinearLayout list = column();
+        int rowW = Math.round(Math.min(screenW * 0.7f, screenH * 1.25f));
+        for (int i = 0; i < Achievements.ID.length; i++) {
+            boolean ok = got.containsKey(Achievements.ID[i]);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setFocusable(true);
+            final GradientDrawable rb = new GradientDrawable();
+            rb.setColor(Color.argb(ok ? 90 : 40, 255, 255, 255));
+            rb.setCornerRadius(screenH * 0.01f);
+            row.setBackground(rb);
+            row.setOnFocusChangeListener(new View.OnFocusChangeListener() { public void onFocusChange(View v, boolean f) {
+                rb.setStroke(f ? Math.max(3, screenH / 200) : 0, Color.rgb(255, 230, 0));
+            } });
+            int pad = Math.round(screenH * 0.012f);
+            row.setPadding(pad, pad, pad, pad);
+            TextView icon = new TextView(this);
+            icon.setText(ok ? "★" : "☆");
+            icon.setTextColor(ok ? Color.rgb(255, 230, 0) : Color.rgb(120, 110, 125));
+            icon.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.05f);
+            icon.setPadding(0, 0, pad, 0);
+            row.addView(icon);
+            TextView t = new TextView(this);
+            String d = Achievements.DESC[i] + (ok ? "\nConseguido: " + got.get(Achievements.ID[i]) : "");
+            SpannableString ss = new SpannableString(Achievements.NAME[i] + "\n" + d);
+            int nl = Achievements.NAME[i].length();
+            ss.setSpan(new ForegroundColorSpan(ok ? Color.rgb(255, 230, 0) : Color.rgb(200, 190, 205)), 0, nl, 0);
+            ss.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, nl, 0);
+            ss.setSpan(new RelativeSizeSpan(0.8f), nl, ss.length(), 0);
+            t.setText(ss);
+            t.setTextColor(ok ? Color.WHITE : Color.rgb(160, 150, 165));
+            t.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.032f);
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(rowW, -2);
+            rl.bottomMargin = screenH / 120;
+            list.addView(row, rl);
+        }
+        sv.addView(list);
+        all.addView(sv, new LinearLayout.LayoutParams(-2, Math.round(screenH * 0.58f)));
+        openPanel("LOGROS", all, mLogros);
+        if (list.getChildCount() > 0) list.getChildAt(0).requestFocus();
+    }
+
     private void openPartida() {
         LinearLayout opts = column();
         opts.addView(action("Exportar", "copia a Descargas", new View.OnClickListener() { public void onClick(View v) { exportSave(); } }));
@@ -590,6 +682,10 @@ public class LauncherActivity extends Activity {
                 i.putExtra("color", prefs.getString("color", "normal"));
                 i.putExtra("bright", prefs.getString("bright", "0"));
                 for (String k : new String[] { "touch", "tsize", "talpha", "vibrate" }) i.putExtra(k, prefs.getString(k, ""));
+                i.putExtra("ff", prefs.getString("ff", "3"));
+                i.putExtra("dialog", prefs.getString("dialog", "1"));
+                i.putExtra("god", prefs.getString("god", "0"));
+                i.putExtra("ammo", prefs.getString("ammo", "0"));
                 startActivity(i);
                 finish();
             } });
