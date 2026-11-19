@@ -625,6 +625,7 @@ OVERRIDES = {
 # que puede llamar al original las veces que quiera (rt/gameplay.c)
 WRAPS = {
     0x635490: 'WR_frame_update',         # Frame::update -> avance rápido, diálogos rápidos y trucos
+    0x67d4e0: 'WR_player_hit',           # Frames::event_func_301: aplica el daño de las balas al jugador (invulnerable)
 }
 
 def gen_function(entry):

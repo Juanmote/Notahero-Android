@@ -27,6 +27,8 @@ static volatile int vib_slide = -1, vib_reload = -1;
 static void rumble(float strength, unsigned ms);
 int nah_in_game(void); /* filters.c: 1 si se está jugando (no en menús) */
 int nah_ff_enabled(void); /* gameplay.c: los gatillos son del avance rápido */
+int nah_zoom_hides_axis(int a); /* zoom.c: stick derecho y gatillos son del zoom */
+int nah_zoom_hides_button(int b);
 
 #ifdef __ANDROID__
 JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeTouch(JNIEnv *env, jclass cls, jint mask) {
@@ -66,6 +68,7 @@ void X_SDL_InitSubSystem(Cpu *c) {
 void X_SDL_GameControllerGetButton(Cpu *c) {
     int b = (int)A1;
     int v = 0;
+    if (nah_zoom_hides_button(b)) { RET(0); return; }
     if (b >= 0 && b < 32 && (touch_mask >> b) & 1) v = 1;
     if (!v) {
         if (A0) v = SDL_GameControllerGetButton((SDL_GameController *)A0, (SDL_GameControllerButton)b);
@@ -87,6 +90,7 @@ void X_SDL_GameControllerGetAxis(Cpu *c) {
     int a = (int)A1;
     /* con el avance rápido activado, RT es el botón de avance: el juego no ve los gatillos */
     if ((a == SDL_CONTROLLER_AXIS_TRIGGERLEFT || a == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) && nah_ff_enabled()) { RET(0); return; }
+    if (nah_zoom_hides_axis(a)) { RET(0); return; }
     int best = A0 ? SDL_GameControllerGetAxis((SDL_GameController *)A0, (SDL_GameControllerAxis)a) : 0;
     FOR_PADS(gc) {
         int v = SDL_GameControllerGetAxis(gc, (SDL_GameControllerAxis)a);

@@ -124,13 +124,17 @@ static const char *VS =
     "varying vec2 uv;\n"
     "void main() { gl_Position = vec4(gl_Vertex.xy, 0.0, 1.0); uv = gl_MultiTexCoord0.xy; }\n";
 
-/* MODE: 0 suavizado, 1 píxel duro, 2 nítido, 3 scanlines, 4 CRT, 5 LCD.  GB: paleta Game Boy */
+/* MODE: 0 suavizado, 1 píxel duro, 2 nítido, 3 scanlines, 4 CRT, 5 LCD.  GB: paleta Game Boy
+ * Zoom (rt/zoom.c): la franja de arriba (por encima de la barra, hb píxeles de la textura) se toma del
+ * rectángulo zr de la textura; sin zoom, zr es la textura entera y hb = 0. */
 static const char *FS =
     "uniform sampler2D tex;\n"
     "uniform vec2 src;\n"      /* 700x450 */
     "uniform vec2 dst;\n"      /* tamaño dibujado en pantalla */
     "uniform mat4 cm;\n"       /* matriz de color */
     "uniform vec4 co;\n"       /* desplazamiento de color */
+    "uniform vec4 zr;\n"       /* zoom: x, y (desde abajo), ancho y alto del trozo de la textura */
+    "uniform float hb;\n"      /* zoom: altura de la barra inferior (no se amplía) */
     "varying vec2 uv;\n"
     "vec3 T(vec2 p) { return texture2D(tex, p / src).rgb; }\n"
     /* bilineal a mano (muestras en el centro de cada píxel: da igual el filtro de la textura) */
@@ -140,13 +144,16 @@ static const char *FS =
     "  return mix(mix(T(a), T(vec2(b.x, a.y)), f.x), mix(T(vec2(a.x, b.y)), T(b), f.x), f.y);\n"
     "}\n"
     "vec3 nearest(vec2 p) { return T(floor(p) + 0.5); }\n"
-    /* bilineal nítido: píxeles grandes y bordes de 1 píxel de pantalla suavizados */
-    "vec3 sharp(vec2 p) {\n"
-    "  vec2 sc = max(floor(dst / src), vec2(1.0));\n"
+    /* bilineal nítido: píxeles grandes y bordes de 1 píxel de pantalla suavizados (sc = píxeles de
+     * pantalla por píxel del juego) */
+    "vec3 sharp(vec2 p, vec2 sc) {\n"
     "  vec2 i = floor(p); vec2 f = p - i;\n"
     "  f = clamp((f - 0.5) * sc + 0.5, 0.0, 1.0);\n"
     "  return bil(i + f);\n"
     "}\n"
+    "float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }\n"
+    "float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }\n"
+    "float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }\n"
     "void main() {\n"
     "  vec2 q = uv;\n"
     "#if MODE == 4\n"
@@ -155,12 +162,15 @@ static const char *FS =
     "  if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
     "#endif\n"
     "  vec2 p = q * src;\n"
+    "  float zf = 1.0;\n"
+    "  if (p.y >= hb) { p = zr.xy + vec2(p.x / src.x, (p.y - hb) / (src.y - hb)) * zr.zw; zf = src.x / zr.z; }\n"
+    "  vec2 sc = max(dst / src * zf, vec2(1.0));\n"
     "#if MODE == 0\n"
     "  vec3 c = bil(p);\n"
     "#elif MODE == 1\n"
     "  vec3 c = nearest(p);\n"
     "#else\n"
-    "  vec3 c = sharp(p);\n"
+    "  vec3 c = sharp(p, floor(sc));\n"
     "#endif\n"
     "#if MODE == 3 || MODE == 4\n"
     /* líneas de barrido: oscurece entre líneas del juego */
@@ -176,27 +186,37 @@ static const char *FS =
     "  vec2 v = q * (1.0 - q); c *= clamp(pow(v.x * v.y * 18.0, 0.18), 0.0, 1.0);\n"
     "#endif\n"
     "#if MODE == 5\n"
-    /* rejilla de LCD: separa los píxeles del juego */
-    "  vec2 g = abs(fract(p) - 0.5);\n"
-    "  float e = max(g.x, g.y);\n"
-    "  c *= 1.0 - 0.3 * smoothstep(0.32, 0.5, e);\n"
+    /* rejilla de LCD: una línea de exactamente 1 píxel de pantalla en cada borde entre píxeles del juego
+     * (la que contiene el borde), así todas las líneas son iguales aunque la escala no sea entera */
+    "  vec2 fp = 0.5 / sc;\n"
+    "  vec2 e = floor(p + fp) - floor(p - fp);\n"
+    "  float g = max(e.x, e.y);\n"
+    "  c *= 1.0 - 0.32 * g;\n"
     "  c = c * 1.06 + 0.02;\n"
     "#endif\n"
     "  c = (cm * vec4(c, 1.0)).rgb + co.rgb;\n"
     "#if GB\n"
-    "  float l = clamp(dot(c, vec3(0.3, 0.59, 0.11)), 0.0, 1.0);\n"
+    /* Game Boy: 4 tonos. Para que no se pierdan los personajes oscuros sobre fondos oscuros se realza el
+     * contraste local (cada píxel frente a sus vecinos), se aclaran las sombras y se tramea (Bayer 4x4,
+     * por píxel del juego) entre tonos, así los colores parecidos no caen todos en el mismo tono. */
+    "  vec2 pc = floor(p) + 0.5;\n"
+    "  float l0 = lum(T(pc));\n"
+    "  float ln = 0.25 * (lum(T(pc + vec2(1.0, 0.0))) + lum(T(pc - vec2(1.0, 0.0))) + lum(T(pc + vec2(0.0, 1.0))) + lum(T(pc - vec2(0.0, 1.0))));\n"
+    "  float l = lum(c) + 0.9 * (l0 - ln);\n"
+    "  l = pow(clamp(l, 0.0, 1.0), 0.72);\n"
+    "  float k = clamp(floor(l * 3.0 + bayer4(pc) * 0.9 + 0.05), 0.0, 3.0);\n"
     "  vec3 g0 = vec3(0.06, 0.22, 0.06), g1 = vec3(0.19, 0.38, 0.19), g2 = vec3(0.55, 0.67, 0.06), g3 = vec3(0.61, 0.74, 0.06);\n"
-    "  c = l < 0.25 ? g0 : (l < 0.5 ? g1 : (l < 0.75 ? g2 : g3));\n"
+    "  c = k < 0.5 ? g0 : (k < 1.5 ? g1 : (k < 2.5 ? g2 : g3));\n"
     "#endif\n"
     "  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n"
     "}\n";
 
 static int mode = -1;      /* -1: sin filtro propio (el del juego) */
+static int base_mode;      /* filtro elegido (0 suavizado, 1 píxel duro, ...) aunque lo dibuje el juego */
 static int gb;
 static float cmat[16], coff[4];
-static GLuint prog;
-static GLint u_tex, u_src, u_dst, u_cm, u_co;
-static int broken;
+static struct { GLuint prog; GLint tex, src, dst, cm, co, zr, hb; int broken; } P[6];
+static int gl_loaded;
 
 static GLuint compile(GLenum t, const char *head, const char *body) {
     GLuint s = gl.CreateShader(t);
@@ -214,13 +234,13 @@ static GLuint compile(GLenum t, const char *head, const char *body) {
     return s;
 }
 
-static int build(void) {
-    if (!load_gl()) return 0;
+static int build(int mode) {
+    if (!gl_loaded && !(gl_loaded = load_gl())) return 0;
     char head[96];
     snprintf(head, sizeof head, "#version 120\n#define MODE %d\n#define GB %d\n", mode, gb);
     GLuint v = compile(GL_VERTEX_SHADER, "#version 120\n", VS), f = compile(GL_FRAGMENT_SHADER, head, FS);
     if (!v || !f) return 0;
-    prog = gl.CreateProgram();
+    GLuint prog = gl.CreateProgram();
     gl.AttachShader(prog, v);
     gl.AttachShader(prog, f);
     gl.LinkProgram(prog);
@@ -232,11 +252,14 @@ static int build(void) {
         rt_log("filtros: error enlazando el shader: %s", log);
         return 0;
     }
-    u_tex = gl.GetUniformLocation(prog, "tex");
-    u_src = gl.GetUniformLocation(prog, "src");
-    u_dst = gl.GetUniformLocation(prog, "dst");
-    u_cm = gl.GetUniformLocation(prog, "cm");
-    u_co = gl.GetUniformLocation(prog, "co");
+    P[mode].prog = prog;
+    P[mode].tex = gl.GetUniformLocation(prog, "tex");
+    P[mode].src = gl.GetUniformLocation(prog, "src");
+    P[mode].dst = gl.GetUniformLocation(prog, "dst");
+    P[mode].cm = gl.GetUniformLocation(prog, "cm");
+    P[mode].co = gl.GetUniformLocation(prog, "co");
+    P[mode].zr = gl.GetUniformLocation(prog, "zr");
+    P[mode].hb = gl.GetUniformLocation(prog, "hb");
     rt_log("filtros: shader listo (modo %d%s)", mode, gb ? ", paleta Game Boy" : "");
     return 1;
 }
@@ -281,6 +304,7 @@ static void read_options(void) {
     int plain = !strcmp(p, "normal") && br == 0;
     /* suavizado o píxel duro sin cambios de color: lo dibuja el propio juego */
     mode = (base <= 1 && plain) ? -1 : base;
+    base_mode = base;
     make_color(p, br);
     rt_log("filtros: filtro=%s colores=%s brillo=%d -> %s", f, p, br, mode < 0 ? "el del juego" : "shader propio");
 }
@@ -317,7 +341,7 @@ static void maybe_capture(void) {
     double t = now_s();
     if (game_since == 0) game_since = t;
     if (t - game_since < 15 || (last && t - last < 90) || shot_busy) return;
-    if (!gl.ReadPixels && !load_gl()) return;
+    if (!gl_loaded && !(gl_loaded = load_gl())) return;
     last = t;
     if (!shot) shot = malloc(SRC_W * SRC_H * 4);
     if (!shot) return;
@@ -330,9 +354,21 @@ static void maybe_capture(void) {
 }
 
 /* ================= dibujo con filtro ================= */
+int nah_zoom_update(float dt, float zr[4], float *hud);  /* rt/zoom.c */
+
 static void draw_filtered(void) {
-    if (mode < 0 || broken) return;
-    if (!prog && !build()) { broken = 1; rt_log("filtros: se deja la imagen del juego"); return; }
+    static double last_t;
+    double t_now = now_s();
+    float dt = last_t ? (float)(t_now - last_t) : 0.016f;
+    last_t = t_now;
+    float zr[4] = { 0, 0, SRC_W, SRC_H }, hb = 0;
+    int zoomed = nah_zoom_update(dt, zr, &hb);
+    /* con zoom hace falta dibujar aunque el filtro sea el del juego: suavizado sigue igual y píxel duro
+     * pasa a nítido (con zoom la escala ya no es entera y el píxel duro quedaría desigual) */
+    int m = mode >= 0 ? mode : !zoomed ? -1 : base_mode == 1 ? 2 : 0;
+    if (zoomed && m == 1) m = 2;
+    if (m < 0 || P[m].broken) return;
+    if (!P[m].prog && !build(m)) { P[m].broken = 1; rt_log("filtros: se deja la imagen del juego"); return; }
     int w = (int)LD32(G_DRAW_X_SIZE), h = (int)LD32(G_DRAW_Y_SIZE);
     int x = (int)LD32(G_DRAW_X_OFF), y = (int)LD32(G_DRAW_Y_OFF);
     int sw = 0, sh = 0;
@@ -357,12 +393,14 @@ static void draw_filtered(void) {
     gl.EnableClientState(GL_TEXTURE_COORD_ARRAY);
     gl.VertexPointer(2, GL_FLOAT, 0, v);
     gl.TexCoordPointer(2, GL_FLOAT, 0, t);
-    gl.UseProgram(prog);
-    gl.Uniform1i(u_tex, 0);
-    gl.Uniform2f(u_src, SRC_W, SRC_H);
-    gl.Uniform2f(u_dst, (float)w, (float)h);
-    gl.UniformMatrix4fv(u_cm, 1, 0, cmat);
-    gl.Uniform4f(u_co, coff[0], coff[1], coff[2], coff[3]);
+    gl.UseProgram(P[m].prog);
+    gl.Uniform1i(P[m].tex, 0);
+    gl.Uniform2f(P[m].src, SRC_W, SRC_H);
+    gl.Uniform2f(P[m].dst, (float)w, (float)h);
+    gl.UniformMatrix4fv(P[m].cm, 1, 0, cmat);
+    gl.Uniform4f(P[m].co, coff[0], coff[1], coff[2], coff[3]);
+    gl.Uniform4f(P[m].zr, zr[0], zr[1], zr[2], zr[3]);
+    gl.Uniform1f(P[m].hb, hb);
     gl.BindTexture(GL_TEXTURE_2D, LD32(G_FBO_TEX));
     gl.DrawArrays(GL_TRIANGLES, 0, 6);
 

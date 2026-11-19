@@ -10,8 +10,14 @@
  * Trucos: el jugador es la lista de objetos que lee .\Bin\Charactertypes.ini (eventos 1354 y 4409):
  *   valor alterable A = HEALTH (vida), B = MAXAMMO, C = munición actual (empieza igual que B).
  *   Pantalla de partida 4 (índice 3): lista en Frames+0x3eb0; pantalla 23 (índice 22, el DLC): Frames+0x5330.
- *   - Munición infinita: C = B en cada actualización.
- *   - Invulnerable: A no baja nunca del máximo visto para ese objeto.
+ *   - Munición infinita: C = B en cada actualización. Armas especiales (granadas, etc.): valor U (+0xf0),
+ *     el contador que pinta el HUD; no baja nunca del máximo visto (y como mínimo 2, para que no llegue a 0
+ *     en la misma actualización en la que se lanza la última y el juego quite el arma).
+ *   - Invulnerable: la vida de verdad no es A sino el valor N (+0xb8) del objeto de la lista Frames+0x11f0
+ *     (el mismo en la partida y en el DLC). El daño de cada actualización se acumula en el valor +0xc0 del
+ *     objeto de Frames+0x1270 y lo aplica Frames::event_func_301 (0x67d4e0, envuelta): con el truco se pone
+ *     a 0 antes. Si N llega a ser negativo, el evento siguiente resta 10 a A (muerte). Además N y A no bajan
+ *     nunca del máximo visto (por si hay daño por otras vías: explosiones, caídas...).
  *
  * Logros: SteamObject::unlock_achievement (0x92c710) está sustituida: guarda el logro en logros.txt
  * (carpeta de la app) y avisa a Java para mostrar el aviso en pantalla. */
@@ -40,6 +46,11 @@ void F_635490_orig(Cpu *c);
 #define ALT_HEALTH 0x50
 #define ALT_MAXAMMO 0x58
 #define ALT_AMMO 0x60
+#define ALT_SPECIALS 0xf0
+#define FR_LIFE_LIST 0x11f0   /* objeto con la vida real en el valor +0xb8 */
+#define FR_DMG_LIST  0x1270   /* acumulador de daño de la actualización en el valor +0xc0 */
+#define ALT_LIFE 0xb8
+#define ALT_DMG  0xc0
 
 /* ---------------- opciones (variables de entorno puestas por android_main.c) */
 static int opt_read, opt_ff = 0, opt_dialog = 1, opt_god, opt_ammo;
@@ -103,9 +114,17 @@ static void clear_once_inputs(void) {
 }
 
 /* ---------------- trucos */
-static struct { uint64_t obj; double max; } hp[32];
+static struct { uint64_t obj; double max, spmax; } hp[32];
 static int hp_n;
 static unsigned last_loop;
+static double life_max;
+static uint64_t life_obj;
+
+static uint64_t first_alt(uint64_t frame, uint64_t list) {
+    uint64_t obj = LD64(frame + list);
+    if (!obj) return 0;
+    return LD64(obj + 0x20);
+}
 
 static void apply_cheats(uint64_t frame) {
     if (!opt_god && !opt_ammo) return;
@@ -115,8 +134,19 @@ static void apply_cheats(uint64_t frame) {
     else if (fi == 22) list = frame + 0x5330;
     else return;
     unsigned loop = LD32(frame + FRAME_LOOP_COUNT);
-    if (loop < last_loop) hp_n = 0;         /* pantalla nueva o reinicio del nivel */
+    if (loop < last_loop) { hp_n = 0; life_max = 0; life_obj = 0; }  /* pantalla nueva o reinicio del nivel */
     last_loop = loop;
+    if (opt_god) {
+        uint64_t la = first_alt(frame, FR_LIFE_LIST);
+        if (la) {
+            if (la != life_obj) { life_obj = la; life_max = 0; }
+            double v = LDF64(la + ALT_LIFE);
+            if (v > life_max) {
+                if (life_max == 0) rt_log("invulnerable: vida %.0f", v);
+                life_max = v;
+            } else if (v < life_max) STF64(la + ALT_LIFE, life_max);
+        }
+    }
     uint64_t items = LD64(list + 8);
     int n = (int)LD64(list + 0x10);
     if (!items || n < 2 || n > 64) return;
@@ -125,20 +155,24 @@ static void apply_cheats(uint64_t frame) {
         if (!obj) continue;
         uint64_t alt = LD64(obj + 0x20);
         if (!alt) continue;
+        int k;
+        for (k = 0; k < hp_n && hp[k].obj != obj; k++) ;
+        if (k == hp_n) {
+            if (hp_n >= 32) continue;
+            hp[k].obj = obj; hp[k].max = LDF64(alt + ALT_HEALTH); hp[k].spmax = 0; hp_n++;
+        }
         if (opt_ammo) {
             double mx = LDF64(alt + ALT_MAXAMMO);
             if (mx > 0 && LDF64(alt + ALT_AMMO) < mx) STF64(alt + ALT_AMMO, mx);
+            double sp = LDF64(alt + ALT_SPECIALS);
+            if (sp > hp[k].spmax) {
+                if (hp[k].spmax == 0) rt_log("munición infinita: armas especiales %.0f", sp);
+                hp[k].spmax = sp < 2 ? 2 : sp;
+            }
+            if (hp[k].spmax > 0 && sp < hp[k].spmax) STF64(alt + ALT_SPECIALS, hp[k].spmax);
         }
         if (opt_god) {
             double h = LDF64(alt + ALT_HEALTH);
-            int k;
-            for (k = 0; k < hp_n && hp[k].obj != obj; k++) ;
-            if (k == hp_n) {
-                if (hp_n >= 32 || h <= 0) continue;
-                hp[k].obj = obj; hp[k].max = h; hp_n++;
-                static int logged;
-                if (logged++ < 4) rt_log("invulnerable: jugador con vida %.0f", h);
-            }
             if (h > hp[k].max) hp[k].max = h;
             else if (h < hp[k].max) STF64(alt + ALT_HEALTH, hp[k].max);
         }
@@ -176,6 +210,20 @@ void WR_frame_update(Cpu *c) {
     }
     c->r[0] = r;
     c->r[4] += 8;                        /* ret del envoltorio */
+}
+
+/* daño de las balas al jugador (Frames::event_func_301) */
+void F_67d4e0_orig(Cpu *c);
+void WR_player_hit(Cpu *c) {
+    uint64_t self = c->r[7];
+    read_options();
+    if (opt_god) {
+        uint64_t da = first_alt(self, FR_DMG_LIST);
+        if (da) STF64(da + ALT_DMG, 0.0);
+    }
+    c->r[4] -= 8; ST64(c->r[4], 0);
+    F_67d4e0_orig(c);
+    c->r[4] += 8;
 }
 
 /* ---------------- logros */

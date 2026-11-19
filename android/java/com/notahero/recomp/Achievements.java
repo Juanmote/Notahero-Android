@@ -87,6 +87,32 @@ public class Achievements {
         return m;
     }
 
+    /* icono del logro (res/drawable-nodpi/logro_<id>.jpg y logro_<id>_gris.jpg, los de Steam, que baja
+     * el workflow iconos.yml). Si no hay icono, una estrella. */
+    static View icon(Context c, String id, boolean ok, int size) {
+        String base = "logro_" + id.toLowerCase(java.util.Locale.ROOT);
+        int res = c.getResources().getIdentifier(base, "drawable", c.getPackageName());
+        int gris = ok ? 0 : c.getResources().getIdentifier(base + "_gris", "drawable", c.getPackageName());
+        if (res != 0) {
+            android.widget.ImageView iv = new android.widget.ImageView(c);
+            iv.setImageResource(gris != 0 ? gris : res);
+            iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            if (!ok && gris == 0) {
+                android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
+                cm.setSaturation(0);
+                iv.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+                iv.setImageAlpha(110);
+            }
+            return iv;
+        }
+        TextView t = new TextView(c);
+        t.setText(ok ? "★" : "☆");
+        t.setTextColor(ok ? Color.rgb(255, 230, 0) : Color.rgb(120, 110, 125));
+        t.setGravity(Gravity.CENTER);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * 0.6f);
+        return t;
+    }
+
     /* ===== aviso en pantalla durante la partida ===== */
     private static final ArrayDeque<String> queue = new ArrayDeque<String>();
     private static boolean showing;
@@ -136,16 +162,15 @@ public class Achievements {
         box.setBackground(bg);
         box.setPadding(pad, pad, pad * 2, pad);
 
-        TextView icon = new TextView(c);
-        icon.setText("★");
-        icon.setTextColor(Color.rgb(40, 0, 50));
-        icon.setGravity(Gravity.CENTER);
-        icon.setTextSize(TypedValue.COMPLEX_UNIT_PX, sh * 0.06f);
-        GradientDrawable ib = new GradientDrawable();
-        ib.setShape(GradientDrawable.OVAL);
-        ib.setColor(Color.rgb(255, 230, 0));
-        icon.setBackground(ib);
-        int is = Math.round(sh * 0.1f);
+        int is = Math.round(sh * 0.11f);
+        View icon = icon(c, id, true, is);
+        if (icon instanceof TextView) {
+            ((TextView) icon).setTextColor(Color.rgb(40, 0, 50));
+            GradientDrawable ib = new GradientDrawable();
+            ib.setShape(GradientDrawable.OVAL);
+            ib.setColor(Color.rgb(255, 230, 0));
+            icon.setBackground(ib);
+        }
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(is, is);
         il.rightMargin = pad;
         box.addView(icon, il);

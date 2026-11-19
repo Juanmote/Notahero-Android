@@ -73,6 +73,9 @@ public class LauncherActivity extends Activity {
     private static final String[] FF_ID = { "0", "2", "3", "4" };
     private static final String[] FF_NAME = { "Desactivado", "x2 con RT", "x3 con RT", "x4 con RT" };
     private static final String[] ONOFF_ID = { "0", "1" };
+    /* zoom (rt/zoom.c): desactivado, o activado empezando en ese zoom; auto = distancia de visión */
+    private static final String[] ZOOM_ID = { "1", "1.5", "2", "auto", "0" };
+    private static final String[] ZOOM_NAME = { "Activado (normal)", "Activado (x1,5)", "Activado (x2)", "Distancia de visión", "Desactivado" };
     private static final String[] ONOFF_NAME = { "No", "Sí" };
 
     private File[] candidates() {
@@ -498,7 +501,7 @@ public class LauncherActivity extends Activity {
         content.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout a = column(), b = column();
         a.addView(cycler("Diálogos", "dialog", DIALOG_ID, DIALOG_NAME, "1"));
-        a.addView(cycler("Avance rápido", "ff", FF_ID, FF_NAME, "3"));
+        a.addView(cycler("Zoom", "zoom", ZOOM_ID, ZOOM_NAME, "1"));
         b.addView(cycler("Invulnerable", "god", ONOFF_ID, ONOFF_NAME, "0"));
         b.addView(cycler("Munición infinita", "ammo", ONOFF_ID, ONOFF_NAME, "0"));
         content.addView(a);
@@ -508,7 +511,7 @@ public class LauncherActivity extends Activity {
         LinearLayout all = column();
         all.addView(content);
         TextView note = new TextView(this);
-        note.setText("Avance rápido: mantén el gatillo derecho (RT) durante la partida.\nLos diálogos rápidos se aplican en las charlas de BunnyLord antes y después de cada misión.");
+        note.setText("Zoom: stick derecho o R2/L2 para acercar y alejar; R3 ajusta el zoom a la distancia de visión de los enemigos.\nLos diálogos rápidos se aplican en las charlas de BunnyLord antes y después de cada misión.");
         note.setTextColor(Color.rgb(220, 200, 230));
         note.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.026f);
         note.setGravity(Gravity.CENTER);
@@ -549,12 +552,10 @@ public class LauncherActivity extends Activity {
             } });
             int pad = Math.round(screenH * 0.012f);
             row.setPadding(pad, pad, pad, pad);
-            TextView icon = new TextView(this);
-            icon.setText(ok ? "★" : "☆");
-            icon.setTextColor(ok ? Color.rgb(255, 230, 0) : Color.rgb(120, 110, 125));
-            icon.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.05f);
-            icon.setPadding(0, 0, pad, 0);
-            row.addView(icon);
+            int is = Math.round(screenH * 0.085f);
+            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(is, is);
+            il.rightMargin = pad;
+            row.addView(Achievements.icon(this, Achievements.ID[i], ok, is), il);
             TextView t = new TextView(this);
             String d = Achievements.DESC[i] + (ok ? "\nConseguido: " + got.get(Achievements.ID[i]) : "");
             SpannableString ss = new SpannableString(Achievements.NAME[i] + "\n" + d);
@@ -682,7 +683,8 @@ public class LauncherActivity extends Activity {
                 i.putExtra("color", prefs.getString("color", "normal"));
                 i.putExtra("bright", prefs.getString("bright", "0"));
                 for (String k : new String[] { "touch", "tsize", "talpha", "vibrate" }) i.putExtra(k, prefs.getString(k, ""));
-                i.putExtra("ff", prefs.getString("ff", "3"));
+                i.putExtra("ff", "0"); /* avance rápido aparcado: los gatillos son del zoom */
+                i.putExtra("zoom", prefs.getString("zoom", "1"));
                 i.putExtra("dialog", prefs.getString("dialog", "1"));
                 i.putExtra("god", prefs.getString("god", "0"));
                 i.putExtra("ammo", prefs.getString("ammo", "0"));

@@ -192,7 +192,7 @@ public class NotAHeroActivity extends SDLActivity {
         File app = getExternalFilesDir(null);
         return new String[] { dir != null ? dir : "", app != null ? app.getAbsolutePath() : "",
             extra("lang"), extra("scale"), extra("smooth"), extra("filter"), extra("color"), extra("bright"),
-            extra("ff"), extra("dialog"), extra("god"), extra("ammo") };
+            extra("ff"), extra("dialog"), extra("god"), extra("ammo"), extra("zoom") };
     }
 
     private String extra(String k) {
