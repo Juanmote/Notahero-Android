@@ -25,6 +25,12 @@ public class NotAHeroActivity extends SDLActivity {
     static native void nativeTouch(int mask);
     /* botones (SDL) de deslizar y recargar para sus vibraciones; -1 = sin vibración extra */
     static native void nativeVibe(int slide, int reload);
+    /* 1 si se está jugando (pantalla de partida), 0 en logos y menús */
+    static native int nativeInGame();
+
+    static boolean inGame() {
+        try { return nativeInGame() != 0; } catch (Throwable t) { return true; }
+    }
 
     static void writeText(File f, String s) {
         try { FileOutputStream o = new FileOutputStream(f); o.write(s.getBytes("UTF-8")); o.close(); } catch (Throwable t) { }
@@ -114,7 +120,7 @@ public class NotAHeroActivity extends SDLActivity {
 
     /* toque corto al pulsar un control táctil */
     static void tick() {
-        if (!vibrate || self == null) return;
+        if (!vibrate || self == null || !inGame()) return;
         long now = System.currentTimeMillis();
         if (now - lastTick < 40) return;
         lastTick = now;
@@ -177,7 +183,7 @@ public class NotAHeroActivity extends SDLActivity {
         String dir = getIntent().getStringExtra("gamedir");
         File app = getExternalFilesDir(null);
         return new String[] { dir != null ? dir : "", app != null ? app.getAbsolutePath() : "",
-            extra("lang"), extra("scale"), extra("smooth") };
+            extra("lang"), extra("scale"), extra("smooth"), extra("filter"), extra("color"), extra("bright") };
     }
 
     private String extra(String k) {

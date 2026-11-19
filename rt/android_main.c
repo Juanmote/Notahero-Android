@@ -49,6 +49,10 @@ int SDL_main(int argc, char **argv) {
     if (argc > 3 && argv[3][0]) setenv("NAH_LANG", argv[3], 1);
     if (argc > 4 && argv[4][0]) setenv("NAH_SCALE", argv[4], 1);
     if (argc > 5 && argv[5][0]) setenv("NAH_SMOOTH", argv[5], 1);
+    if (argc > 6 && argv[6][0]) setenv("NAH_FILTER", argv[6], 1);
+    if (argc > 7 && argv[7][0]) setenv("NAH_COLOR", argv[7], 1);
+    if (argc > 8 && argv[8][0]) setenv("NAH_BRIGHT", argv[8], 1);
+    if (appdir) setenv("NAH_APPDIR", appdir, 1);
     rt_log("opciones: idioma=%s escalado=%s filtro=%s", getenv("NAH_LANG") ? getenv("NAH_LANG") : "-",
            getenv("NAH_SCALE") ? getenv("NAH_SCALE") : "-", getenv("NAH_SMOOTH") ? getenv("NAH_SMOOTH") : "-");
     rt_log("cargando el ejecutable original");

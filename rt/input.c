@@ -25,6 +25,7 @@ static int virt_index = -1;
 /* vibraciones extra: botón SDL de deslizar y de recargar (según Profile.ini), -1 = ninguna */
 static volatile int vib_slide = -1, vib_reload = -1;
 static void rumble(float strength, unsigned ms);
+int nah_in_game(void); /* filters.c: 1 si se está jugando (no en menús) */
 
 #ifdef __ANDROID__
 JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeTouch(JNIEnv *env, jclass cls, jint mask) {
@@ -72,7 +73,7 @@ void X_SDL_GameControllerGetButton(Cpu *c) {
     /* al empezar a pulsar deslizar: vibración larga; recargar: una breve */
     static unsigned char last[32];
     if (b >= 0 && b < 32) {
-        if (v && !last[b]) {
+        if (v && !last[b] && nah_in_game()) {
             if (b == vib_slide) rumble(0.55f, 420);
             else if (b == vib_reload) rumble(0.35f, 45);
         }
@@ -102,6 +103,8 @@ void X_SDL_GameControllerGetAxis(Cpu *c) {
 /* ================= vibración ================= */
 static void rumble(float strength, unsigned ms) {
     static int logged;
+    /* en los menús no vibra (solo dentro de la partida) */
+    if (strength > 0 && ms > 0 && !nah_in_game()) return;
     if (logged < 3) { logged++; rt_log("vibración: fuerza %.2f, %u ms", strength, ms); }
 #ifdef __ANDROID__
     static jclass cls; static jmethodID mid;

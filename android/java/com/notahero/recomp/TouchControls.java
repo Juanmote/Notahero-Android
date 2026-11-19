@@ -72,7 +72,7 @@ public class TouchControls extends View {
         dpad = load(c, "tc_dpad", o);
         ring = load(c, "tc_ring", o);
         for (int i = 0; i < 6; i++) {
-            label[i] = i == 5 ? null : load(c, "tc_lbl_" + ACT[i], o);
+            label[i] = null; /* sin leyenda: solo el botón con su icono */
             icon[i] = load(c, "tc_ic_" + ACT[i], o);
         }
         paint.setAlpha(alpha);

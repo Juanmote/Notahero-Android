@@ -16,6 +16,8 @@ import android.text.style.RelativeSizeSpan;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.view.View;
@@ -49,8 +51,13 @@ public class LauncherActivity extends Activity {
     /* escalado: valores del juego 0 ajustar, 1 entero, 2 estirar */
     private static final String[] SCALE_ID = { "0", "1", "2" };
     private static final String[] SCALE_NAME = { "Ajustar", "Píxel perfecto", "Estirar" };
-    private static final String[] SMOOTH_ID = { "1", "0" };
-    private static final String[] SMOOTH_NAME = { "Suavizado", "Píxel duro" };
+    /* filtros: smooth y sharp los dibuja el propio juego; el resto, el shader de rt/filters.c */
+    private static final String[] FILTER_ID = { "smooth", "sharp", "nitido", "scan", "crt", "lcd" };
+    private static final String[] FILTER_NAME = { "Suavizado", "Píxel duro", "Nítido", "Scanlines", "CRT", "LCD" };
+    private static final String[] COLOR_ID = { "normal", "vivos", "calidos", "frios", "sepia", "bn", "gb" };
+    private static final String[] COLOR_NAME = { "Normal", "Vivos", "Cálidos", "Fríos", "Sepia", "Blanco y negro", "Game Boy" };
+    private static final String[] BRIGHT_ID = { "0", "10", "20", "-10" };
+    private static final String[] BRIGHT_NAME = { "Normal", "+10 %", "+20 %", "-10 %" };
     private static final String[] TOUCH_ID = { "auto", "always", "off" };
     private static final String[] TOUCH_NAME = { "Automáticos", "Siempre", "Desactivados" };
     private static final String[] TSIZE_ID = { "0.42", "0.52", "0.64" };
@@ -86,21 +93,31 @@ public class LauncherActivity extends Activity {
         return 0;
     }
 
-    private int btnH, btnW, screenW;
+    private int btnH, btnW, screenW, screenH;
 
-    /* botón que va rotando entre valores (cómodo con mando: A para cambiar) */
+    /* botón que va rotando entre valores: A (o tocar) avanza; con el mando, izquierda/derecha también lo cambian */
     private Button cycler(final String label, final String key, final String[] ids, final String[] names, String def) {
         final BunnyButton b = new BunnyButton(this, false, btnH);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_PX, btnH * 0.2f);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_PX, btnH * 0.22f);
         final int[] cur = { indexOf(ids, prefs.getString(key, def)) };
         b.setText(text(label, names[cur[0]]));
-        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-            cur[0] = (cur[0] + 1) % ids.length;
+        final Runnable apply = new Runnable() { public void run() {
             prefs.edit().putString(key, ids[cur[0]]).apply();
             b.setText(text(label, names[cur[0]]));
+            optionChanged();
+        } };
+        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            cur[0] = (cur[0] + 1) % ids.length;
+            apply.run();
+        } });
+        b.setOnKeyListener(new View.OnKeyListener() { public boolean onKey(View v, int code, KeyEvent e) {
+            if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { cur[0] = (cur[0] + 1) % ids.length; apply.run(); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) { cur[0] = (cur[0] + ids.length - 1) % ids.length; apply.run(); return true; }
+            return false;
         } });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(btnW, btnH);
-        lp.setMargins(0, btnH / 12, 0, btnH / 12);
+        lp.setMargins(0, btnH / 14, 0, btnH / 14);
         b.setLayoutParams(lp);
         return b;
     }
@@ -109,33 +126,19 @@ public class LauncherActivity extends Activity {
     private static CharSequence text(String label, String value) {
         SpannableString s = new SpannableString(label.toUpperCase() + "\n" + value);
         int n = label.length();
-        s.setSpan(new RelativeSizeSpan(0.78f), 0, n, 0);
+        s.setSpan(new RelativeSizeSpan(0.75f), 0, n, 0);
         s.setSpan(new ForegroundColorSpan(Color.rgb(255, 230, 0)), 0, n, 0);
         return s;
-    }
-
-    private LinearLayout group(String title) {
-        LinearLayout g = new LinearLayout(this);
-        g.setOrientation(LinearLayout.VERTICAL);
-        g.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextColor(Color.BLACK);
-        t.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, btnH * 0.24f);
-        t.setGravity(Gravity.CENTER);
-        g.addView(t);
-        return g;
     }
 
     /* botón de acción (no cambia de valor) */
     private Button action(String label, String sub, View.OnClickListener l) {
         BunnyButton b = new BunnyButton(this, false, btnH);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_PX, btnH * 0.2f);
-        b.setText(text(sub, label));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_PX, btnH * 0.22f);
+        b.setText(sub != null ? text(sub, label) : label);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(btnW, btnH);
-        lp.setMargins(0, btnH / 12, 0, btnH / 12);
+        lp.setMargins(0, btnH / 14, 0, btnH / 14);
         b.setLayoutParams(lp);
         return b;
     }
@@ -244,74 +247,53 @@ public class LauncherActivity extends Activity {
         if (id != 0) bg.setImageResource(id);
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
 
-        /* botones: en 16:9 columnas a los lados y JUGAR abajo en el centro, bajo el logo;
-         * en 4:3 y 8:7 una franja abajo con los dos grupos y JUGAR en medio */
-        btnH = Math.round(sh * (wide ? 0.105f : 0.075f));
-        btnW = Math.round(wide ? sw * 0.19f : sw * 0.27f);
+        /* menú principal: JUGAR grande y centrado abajo (bajo el logo) y debajo IMAGEN, CONTROLES y PARTIDA.
+         * Cada uno abre su panel de opciones encima del fondo. */
+        screenH = sh;
+        int m = Math.round(sh * 0.025f);
+        btnH = Math.round(sh * (wide ? 0.1f : 0.075f));
+        btnW = Math.round(Math.min(sw * 0.3f, sh * 0.62f));
 
-        LinearLayout imagen = group("IMAGEN");
-        imagen.addView(cycler("Idioma", "lang", LANG_ID, LANG_NAME, "auto"));
-        imagen.addView(cycler("Pantalla", "scale", SCALE_ID, SCALE_NAME, "0"));
-        imagen.addView(cycler("Filtro", "smooth", SMOOTH_ID, SMOOTH_NAME, "1"));
-        LinearLayout partida = group("PARTIDA");
-        partida.addView(action("Exportar", "copia a Descargas", new View.OnClickListener() { public void onClick(View v) { exportSave(); } }));
-        partida.addView(action("Importar", "elegir archivo", new View.OnClickListener() { public void onClick(View v) { importSave(); } }));
-        LinearLayout controles = group("CONTROLES");
-        controles.addView(cycler("Táctiles", "touch", TOUCH_ID, TOUCH_NAME, "auto"));
-        controles.addView(cycler("Tamaño", "tsize", TSIZE_ID, TSIZE_NAME, "0.52"));
-        controles.addView(cycler("Transparencia", "talpha", TALPHA_ID, TALPHA_NAME, "150"));
-        controles.addView(cycler("Vibración", "vibrate", VIB_ID, VIB_NAME, "1"));
-
-        int playH = Math.round(sh * (wide ? 0.14f : 0.12f));
+        int playH = Math.round(sh * (wide ? 0.15f : 0.12f));
+        int playW = Math.round(Math.min(sw * 0.34f, sh * 0.62f));
         play = new BunnyButton(this, true, playH);
         play.setText("JUGAR");
-        play.setTextSize(TypedValue.COMPLEX_UNIT_PX, playH * 0.34f);
+        play.setTextSize(TypedValue.COMPLEX_UNIT_PX, playH * 0.36f);
         play.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launch(); } });
-        int playW = Math.round(sw * (wide ? 0.24f : 0.26f));
+
+        int smallH = Math.round(sh * (wide ? 0.095f : 0.075f));
+        int smallW = Math.round(Math.min(sw * 0.2f, playW * 0.62f));
+        mImagen = menuButton("IMAGEN", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openImagen(); } });
+        mControles = menuButton("CONTROLES", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openControles(); } });
+        mPartida = menuButton("PARTIDA", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openPartida(); } });
 
         options = new LinearLayout(this);
-        int m = Math.round(sh * 0.025f);
-        if (wide) {
-            options.setOrientation(LinearLayout.HORIZONTAL);
-            options.setPadding(m, m, m, m);
-            imagen.setGravity(Gravity.CENTER);
-            controles.setGravity(Gravity.CENTER);
-            LinearLayout left = new LinearLayout(this);
-            left.setOrientation(LinearLayout.VERTICAL);
-            left.setGravity(Gravity.CENTER);
-            left.addView(imagen);
-            View gap = new View(this);
-            left.addView(gap, new LinearLayout.LayoutParams(1, btnH / 4));
-            left.addView(partida);
-            options.addView(left, new LinearLayout.LayoutParams(-2, -1));
-            FrameLayout mid = new FrameLayout(this);
-            mid.addView(play, new FrameLayout.LayoutParams(playW, playH, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
-            options.addView(mid, new LinearLayout.LayoutParams(0, -1, 1));
-            options.addView(controles, new LinearLayout.LayoutParams(-2, -1));
-        } else {
-            options.setOrientation(LinearLayout.VERTICAL);
-            options.setPadding(m, 0, m, m);
-            options.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.BOTTOM);
-            /* 4 botones en la columna de controles: se reparten en dos columnas para que quepan */
-            controles = twoCols(controles);
-            imagen = twoCols(imagen);
-            partida = twoCols(partida);
-            LinearLayout left = new LinearLayout(this);
-            left.setOrientation(LinearLayout.VERTICAL);
-            left.setGravity(Gravity.CENTER_HORIZONTAL);
-            left.addView(imagen);
-            left.addView(partida);
-            row.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
-            FrameLayout mid = new FrameLayout(this);
-            mid.addView(play, new FrameLayout.LayoutParams(playW, playH, Gravity.CENTER));
-            row.addView(mid, new LinearLayout.LayoutParams(playW + 2 * m, Math.round(sh * 0.3f)));
-            row.addView(controles, new LinearLayout.LayoutParams(0, -2, 1));
-            options.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        options.setOrientation(LinearLayout.VERTICAL);
+        options.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(playW, playH);
+        plp.gravity = Gravity.CENTER_HORIZONTAL;
+        options.addView(play, plp);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        for (Button bt : new Button[] { mImagen, mControles, mPartida }) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(smallW, smallH);
+            lp.setMargins(m / 2, m / 2, m / 2, 0);
+            row.addView(bt, lp);
         }
-        root.addView(options, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+        rlp.gravity = Gravity.CENTER_HORIZONTAL;
+        options.addView(row, rlp);
+        FrameLayout.LayoutParams olp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        olp.bottomMargin = Math.round(sh * 0.045f);
+        root.addView(options, olp);
+
+        /* capa de los paneles de opciones (oscurece el fondo) */
+        sub = new FrameLayout(this);
+        sub.setBackgroundColor(Color.argb(150, 0, 0, 0));
+        sub.setClickable(true);
+        sub.setVisibility(View.GONE);
+        root.addView(sub, new FrameLayout.LayoutParams(-1, -1));
 
         /* avisos (permisos, archivos que faltan): un recuadro en el centro */
         panel = new LinearLayout(this);
@@ -335,13 +317,6 @@ public class LauncherActivity extends Activity {
         FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(Math.round(sw * 0.8f), -2, Gravity.CENTER);
         root.addView(panel, pl);
 
-        /* ruta del juego, pequeña, abajo a la izquierda */
-        status = new TextView(this);
-        status.setTextColor(Color.GRAY);
-        status.setTextSize(TypedValue.COMPLEX_UNIT_PX, sh * 0.02f);
-        status.setPadding(m, 0, m, m / 3);
-        root.addView(status, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT));
-
         setContentView(root);
         getExternalFilesDir(null); /* crea la carpeta de la app */
         new File(Environment.getExternalStorageDirectory(), "NotAHero").mkdirs();
@@ -349,35 +324,175 @@ public class LauncherActivity extends Activity {
     }
     private Button retryButton;
     private LinearLayout panel;
-    private TextView status;
+    private FrameLayout sub;
+    private Button mImagen, mControles, mPartida, subOpener;
+    private Preview preview;
+    private ImageView previewView;
+    private TextView previewNote;
 
-    /* reparte los botones de un grupo en dos columnas (título arriba) */
-    private LinearLayout twoCols(LinearLayout g) {
-        LinearLayout out = new LinearLayout(this);
-        out.setOrientation(LinearLayout.VERTICAL);
-        out.setGravity(Gravity.CENTER_HORIZONTAL);
-        View title = g.getChildAt(0);
-        g.removeViewAt(0);
-        out.addView(title);
-        LinearLayout row = null;
-        int n = g.getChildCount();
-        View[] kids = new View[n];
-        for (int i = 0; i < n; i++) kids[i] = g.getChildAt(i);
-        g.removeAllViews();
-        for (int i = 0; i < n; i++) {
-            if (i % 2 == 0) {
-                row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER);
-                out.addView(row);
-            }
-            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) kids[i].getLayoutParams();
-            lp.width = Math.round(screenW * 0.145f);
-            lp.setMargins(btnH / 12, btnH / 12, btnH / 12, btnH / 12);
-            row.addView(kids[i], lp);
-        }
-        return out;
+    private Button menuButton(String t, int w, int h, View.OnClickListener l) {
+        BunnyButton b = new BunnyButton(this, false, h);
+        b.setText(t);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_PX, h * 0.3f);
+        b.setOnClickListener(l);
+        return b;
     }
+
+    /* ===== paneles de opciones ===== */
+    private LinearLayout column() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        return c;
+    }
+
+    /* abre un panel con título, contenido y VOLVER */
+    private void openPanel(String title, View content, Button opener) {
+        subOpener = opener;
+        sub.removeAllViews();
+        int m = Math.round(screenH * 0.03f);
+        LinearLayout box = column();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.argb(235, 34, 0, 44));
+        bg.setStroke(Math.max(3, screenH / 180), Color.rgb(255, 230, 0));
+        box.setBackground(bg);
+        box.setPadding(m, m / 2, m, m);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(Color.rgb(255, 230, 0));
+        t.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.05f);
+        t.setShadowLayer(1f, 3f, 3f, Color.BLACK);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, 0, 0, m / 3);
+        box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(content, new LinearLayout.LayoutParams(-2, -2));
+        Button back = action("VOLVER", null, new View.OnClickListener() { public void onClick(View v) { closePanel(); } });
+        LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) back.getLayoutParams();
+        blp.gravity = Gravity.CENTER_HORIZONTAL;
+        blp.topMargin = m / 2;
+        box.addView(back, blp);
+        sub.addView(box, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        sub.setVisibility(View.VISIBLE);
+        options.setVisibility(View.INVISIBLE);
+        /* foco en la primera opción, para el mando */
+        View first = content.focusSearch(View.FOCUS_DOWN);
+        View f0 = findFirstFocusable(content);
+        if (f0 != null) f0.requestFocus(); else if (first != null) first.requestFocus();
+    }
+
+    private View findFirstFocusable(View v) {
+        if (v instanceof Button) return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { View r = findFirstFocusable(g.getChildAt(i)); if (r != null) return r; }
+        }
+        return null;
+    }
+
+    private void closePanel() {
+        sub.setVisibility(View.GONE);
+        sub.removeAllViews();
+        previewView = null;
+        options.setVisibility(View.VISIBLE);
+        if (subOpener != null) subOpener.requestFocus(); else play.requestFocus();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (sub != null && sub.getVisibility() == View.VISIBLE) { closePanel(); return; }
+        super.onBackPressed();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        /* B del mando cierra el panel */
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B && sub != null && sub.getVisibility() == View.VISIBLE) {
+            if (e.getAction() == KeyEvent.ACTION_UP) closePanel();
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private void openImagen() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.HORIZONTAL);
+        content.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout opts = column();
+        opts.addView(cycler("Idioma", "lang", LANG_ID, LANG_NAME, "auto"));
+        opts.addView(cycler("Pantalla", "scale", SCALE_ID, SCALE_NAME, "0"));
+        opts.addView(cycler("Filtro", "filter", FILTER_ID, FILTER_NAME, defaultFilter()));
+        opts.addView(cycler("Colores", "color", COLOR_ID, COLOR_NAME, "normal"));
+        opts.addView(cycler("Brillo", "bright", BRIGHT_ID, BRIGHT_NAME, "0"));
+        content.addView(opts);
+        /* vista previa a la derecha */
+        LinearLayout pv = column();
+        int pw = Math.round(Math.min(screenW * 0.4f, screenH * 0.72f)), ph = Math.round(pw * 450f / 700f);
+        previewView = new ImageView(this);
+        previewView.setScaleType(ImageView.ScaleType.FIT_XY);
+        GradientDrawable fr = new GradientDrawable();
+        fr.setColor(Color.BLACK);
+        fr.setStroke(Math.max(2, screenH / 300), Color.rgb(150, 30, 166));
+        previewView.setBackground(fr);
+        int pad = Math.max(2, screenH / 300);
+        previewView.setPadding(pad, pad, pad, pad);
+        pv.addView(previewView, new LinearLayout.LayoutParams(pw, ph));
+        previewNote = new TextView(this);
+        previewNote.setTextColor(Color.rgb(220, 200, 230));
+        previewNote.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.026f);
+        previewNote.setGravity(Gravity.CENTER);
+        previewNote.setPadding(0, screenH / 80, 0, 0);
+        pv.addView(previewNote, new LinearLayout.LayoutParams(pw, -2));
+        LinearLayout.LayoutParams pvl = new LinearLayout.LayoutParams(-2, -2);
+        pvl.leftMargin = Math.round(screenH * 0.04f);
+        content.addView(pv, pvl);
+        if (preview == null) preview = new Preview();
+        preview.load(this);
+        previewNote.setText(preview.fromGame ? "Vista previa ampliada (última partida)" : "Vista previa ampliada\n(juega un poco para verla con el juego)");
+        previewSize = new int[] { pw - 2 * pad, ph - 2 * pad };
+        openPanel("IMAGEN", content, mImagen);
+        updatePreview();
+    }
+
+    private int[] previewSize;
+    private int previewGen;
+
+    private void optionChanged() { updatePreview(); }
+
+    /* recalcula la vista previa fuera del hilo de la interfaz */
+    private void updatePreview() {
+        if (previewView == null || preview == null || previewSize == null) return;
+        final String f = prefs.getString("filter", defaultFilter()), c = prefs.getString("color", "normal");
+        int b0 = 0;
+        try { b0 = Integer.parseInt(prefs.getString("bright", "0")); } catch (Exception e) { }
+        final int b = b0, gen = ++previewGen;
+        final int w = previewSize[0], h = previewSize[1];
+        final ImageView iv = previewView;
+        new Thread(new Runnable() { public void run() {
+            final android.graphics.Bitmap bm;
+            synchronized (preview) { bm = preview.render(w, h, f, c, b); }
+            runOnUiThread(new Runnable() { public void run() { if (gen == previewGen && iv == previewView && bm != null) iv.setImageBitmap(bm); } });
+        } }).start();
+    }
+
+    private void openControles() {
+        LinearLayout opts = column();
+        opts.addView(cycler("Táctiles", "touch", TOUCH_ID, TOUCH_NAME, "auto"));
+        opts.addView(cycler("Tamaño", "tsize", TSIZE_ID, TSIZE_NAME, "0.52"));
+        opts.addView(cycler("Transparencia", "talpha", TALPHA_ID, TALPHA_NAME, "150"));
+        opts.addView(cycler("Vibración", "vibrate", VIB_ID, VIB_NAME, "1"));
+        openPanel("CONTROLES", opts, mControles);
+    }
+
+    private void openPartida() {
+        LinearLayout opts = column();
+        opts.addView(action("Exportar", "copia a Descargas", new View.OnClickListener() { public void onClick(View v) { exportSave(); } }));
+        opts.addView(action("Importar", "elegir archivo", new View.OnClickListener() { public void onClick(View v) { importSave(); } }));
+        openPanel("PARTIDA", opts, mPartida);
+    }
+
+    /* antes solo había "suavizado / píxel duro" (clave smooth) */
+    private String defaultFilter() { return "0".equals(prefs.getString("smooth", "1")) ? "sharp" : "smooth"; }
 
     private void hideBars() {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -402,9 +517,9 @@ public class LauncherActivity extends Activity {
 
     private void check() {
         options.setVisibility(View.GONE);
+        if (sub.getVisibility() == View.VISIBLE && hasAccess() && findGame() != null) { options.setVisibility(View.INVISIBLE); return; }
         panel.setVisibility(View.VISIBLE);
         retryButton.setVisibility(View.VISIBLE);
-        status.setText("");
         if (!hasAccess()) {
             info.setText("Not a Hero necesita acceso a los archivos para leer los datos del juego.\n\nConcede el permiso \"Acceso a todos los archivos\" y vuelve a la app.");
             if (Build.VERSION.SDK_INT >= 30) {
@@ -426,8 +541,8 @@ public class LauncherActivity extends Activity {
             return;
         }
         if (loading) return;
-        status.setText("Juego: " + game.getAbsolutePath());
         panel.setVisibility(View.GONE);
+        if (sub.getVisibility() == View.VISIBLE) return; /* volviendo del selector de archivos: el panel sigue abierto */
         options.setVisibility(View.VISIBLE);
         play.requestFocus();
     }
@@ -442,7 +557,9 @@ public class LauncherActivity extends Activity {
         String lang = prefs.getString("lang", "auto");
         if (lang.equals("auto")) lang = systemLanguage();
         NotAHeroApp.trace("JUGAR pulsado");
-        final String fLang = lang, fScale = prefs.getString("scale", "0"), fSmooth = prefs.getString("smooth", "1");
+        final String fFilter = prefs.getString("filter", defaultFilter());
+        /* el escalado propio del juego solo se usa con "Suavizado"; con los demás se apaga (lo hace el shader o es píxel duro) */
+        final String fLang = lang, fScale = prefs.getString("scale", "0"), fSmooth = fFilter.equals("smooth") ? "1" : "0";
         info.setText("Cargando Not a Hero...\n\n(la primera vez puede tardar un poco)");
         /* las librerías se cargan aquí, fuera del hilo principal: libmain es muy grande y
          * cargarla en el hilo de la interfaz dejaba la pantalla en negro hasta el aviso de "esperar o cerrar" */
@@ -469,6 +586,9 @@ public class LauncherActivity extends Activity {
                 i.putExtra("lang", fLang);
                 i.putExtra("scale", fScale);
                 i.putExtra("smooth", fSmooth);
+                i.putExtra("filter", fFilter);
+                i.putExtra("color", prefs.getString("color", "normal"));
+                i.putExtra("bright", prefs.getString("bright", "0"));
                 for (String k : new String[] { "touch", "tsize", "talpha", "vibrate" }) i.putExtra(k, prefs.getString(k, ""));
                 startActivity(i);
                 finish();
