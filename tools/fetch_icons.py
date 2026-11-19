@@ -16,8 +16,11 @@ for m in re.finditer(r'(https://[^"\' ]+/apps/274270/[0-9a-f]+\.jpg)', page):
     if h: rows.append((m.group(1), re.sub(r'<[^>]+>', '', h.group(1))))
 print(len(rows), "filas")
 if not rows:
-    i = page.find("achieve")
-    print(page[:1500] if i < 0 else page[max(0, i - 500):i + 2500])
+    # página nueva (React): los datos van en JSON. Se muestra lo que rodea a un nombre y a un .jpg
+    for key in ("OVERKILL", ".jpg", "KEY TO THE CITY"):
+        i = page.find(key)
+        print("==", key, i)
+        if i >= 0: print(page[max(0, i - 700):i + 700])
 got = 0
 for url, name in rows:
     name = html.unescape(name).strip().upper()
