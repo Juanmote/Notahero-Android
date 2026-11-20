@@ -165,6 +165,17 @@ public class NotAHeroActivity extends SDLActivity {
         Achievements.show(a, a.mLayout, id);
     }
 
+    /* La llama el código nativo al guardar una captura (rt/filters.c): galería y aviso */
+    public static void screenshot(final String path) {
+        final NotAHeroActivity a = self;
+        if (a == null) return;
+        NotAHeroApp.trace("captura: " + path);
+        try { android.media.MediaScannerConnection.scanFile(a, new String[] { path }, new String[] { "image/png" }, null); } catch (Throwable t) { }
+        a.runOnUiThread(new Runnable() { public void run() {
+            android.widget.Toast.makeText(a, "Captura guardada en NotAHero/Capturas", android.widget.Toast.LENGTH_SHORT).show();
+        } });
+    }
+
     private static void stopAll() {
         Vibrator v = (Vibrator) self.getSystemService(Context.VIBRATOR_SERVICE);
         if (v != null) v.cancel();
@@ -192,7 +203,7 @@ public class NotAHeroActivity extends SDLActivity {
         File app = getExternalFilesDir(null);
         return new String[] { dir != null ? dir : "", app != null ? app.getAbsolutePath() : "",
             extra("lang"), extra("scale"), extra("smooth"), extra("filter"), extra("color"), extra("bright"),
-            extra("ff"), extra("dialog"), extra("god"), extra("ammo"), extra("zoom") };
+            extra("ff"), extra("dialog"), extra("god"), extra("ammo"), extra("zoom"), extra("hud"), extra("zbtn"), extra("shot") };
     }
 
     private String extra(String k) {

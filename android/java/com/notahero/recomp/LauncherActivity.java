@@ -54,8 +54,8 @@ public class LauncherActivity extends Activity {
     /* filtros: smooth y sharp los dibuja el propio juego; el resto, el shader de rt/filters.c */
     private static final String[] FILTER_ID = { "smooth", "sharp", "nitido", "scan", "crt", "lcd" };
     private static final String[] FILTER_NAME = { "Suavizado", "Píxel duro", "Nítido", "Scanlines", "CRT", "LCD" };
-    private static final String[] COLOR_ID = { "normal", "vivos", "calidos", "frios", "sepia", "bn", "gb" };
-    private static final String[] COLOR_NAME = { "Normal", "Vivos", "Cálidos", "Fríos", "Sepia", "Blanco y negro", "Game Boy" };
+    private static final String[] COLOR_ID = { "normal", "vivos", "calidos", "frios", "sepia", "bn" };
+    private static final String[] COLOR_NAME = { "Normal", "Vivos", "Cálidos", "Fríos", "Sepia", "Blanco y negro" };
     private static final String[] BRIGHT_ID = { "0", "10", "20", "-10" };
     private static final String[] BRIGHT_NAME = { "Normal", "+10 %", "+20 %", "-10 %" };
     private static final String[] TOUCH_ID = { "auto", "always", "off" };
@@ -75,6 +75,13 @@ public class LauncherActivity extends Activity {
     private static final String[] ONOFF_ID = { "0", "1" };
     /* zoom (rt/zoom.c): desactivado, o activado empezando en ese zoom; auto = distancia de visión */
     private static final String[] ZOOM_ID = { "1", "1.5", "2", "auto", "0" };
+    /* barra inferior (rt/zoom.c y rt/filters.c) y botones de zoom de visión y captura */
+    private static final String[] HUD_ID = { "mini", "original", "oculta" };
+    private static final String[] HUD_NAME = { "Minimalista", "Original", "Oculta" };
+    private static final String[] ZBTN_ID = { "ambos", "r3", "r1" };
+    private static final String[] ZBTN_NAME = { "R3 y R1", "R3", "R1" };
+    private static final String[] SHOT_ID = { "ambos", "l3", "l1", "no" };
+    private static final String[] SHOT_NAME = { "L3 y L1", "L3", "L1", "Desactivada" };
     private static final String[] ZOOM_NAME = { "Activado (normal)", "Activado (x1,5)", "Activado (x2)", "Distancia de visión", "Desactivado" };
     private static final String[] ONOFF_NAME = { "No", "Sí" };
 
@@ -502,8 +509,11 @@ public class LauncherActivity extends Activity {
         LinearLayout a = column(), b = column();
         a.addView(cycler("Diálogos", "dialog", DIALOG_ID, DIALOG_NAME, "1"));
         a.addView(cycler("Zoom", "zoom", ZOOM_ID, ZOOM_NAME, "1"));
+        a.addView(cycler("Zoom de visión", "zbtn", ZBTN_ID, ZBTN_NAME, "ambos"));
+        a.addView(cycler("Barra inferior", "hud", HUD_ID, HUD_NAME, "mini"));
         b.addView(cycler("Invulnerable", "god", ONOFF_ID, ONOFF_NAME, "0"));
         b.addView(cycler("Munición infinita", "ammo", ONOFF_ID, ONOFF_NAME, "0"));
+        b.addView(cycler("Captura", "shot", SHOT_ID, SHOT_NAME, "ambos"));
         content.addView(a);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
         bl.leftMargin = Math.round(screenH * 0.03f);
@@ -511,7 +521,7 @@ public class LauncherActivity extends Activity {
         LinearLayout all = column();
         all.addView(content);
         TextView note = new TextView(this);
-        note.setText("Zoom: stick derecho o R2/L2 para acercar y alejar; R3 ajusta el zoom a la distancia de visión de los enemigos.\nLos diálogos rápidos se aplican en las charlas de BunnyLord antes y después de cada misión.");
+        note.setText("Zoom: stick derecho o R2/L2. Zoom de visión: ajusta el zoom a lo que ven los enemigos. Captura: se guarda en NotAHero/Capturas.\nOjo: R1 y L1 son por defecto arma especial y cámara lenta; si los usas aquí, cambia esos controles en las opciones del juego.");
         note.setTextColor(Color.rgb(220, 200, 230));
         note.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.026f);
         note.setGravity(Gravity.CENTER);
@@ -688,6 +698,9 @@ public class LauncherActivity extends Activity {
                 i.putExtra("dialog", prefs.getString("dialog", "1"));
                 i.putExtra("god", prefs.getString("god", "0"));
                 i.putExtra("ammo", prefs.getString("ammo", "0"));
+                i.putExtra("hud", prefs.getString("hud", "mini"));
+                i.putExtra("zbtn", prefs.getString("zbtn", "ambos"));
+                i.putExtra("shot", prefs.getString("shot", "ambos"));
                 startActivity(i);
                 finish();
             } });

@@ -4,9 +4,18 @@
  * hudbackdrop_99 en y = 375) los 75 píxeles de abajo. Con zoom se dibuja (rt/filters.c) solo un trozo de
  * la zona de juego centrado en el jugador, ampliado a toda la franja de arriba; la barra se deja igual.
  *
- * Controles (solo en partida; con el zoom activado, el juego no ve el stick derecho, los gatillos ni R3):
+ * Solo se aplica jugando de verdad: pantalla de partida (índices 3 y 22) y el grupo de eventos del juego
+ * activo (byte Frames+0x62b7). Ese grupo está apagado durante la pantalla de carga del nivel (se enciende
+ * al empezar a jugar) y en la pausa (al pausar se apaga y se enciende el del menú, 0x6282).
+ *
+ * Controles (solo jugando; el juego no ve los botones que se usan aquí):
  *   - stick derecho arriba/abajo, o R2 (acercar) / L2 (alejar): zoom libre entre x1 y x3;
- *   - R3: zoom a la distancia de visión de los enemigos (y otra vez R3, vuelve al zoom libre).
+ *   - R3 y/o R1 (opción NAH_ZBTN: r3, r1, ambos): zoom a la distancia de visión de los enemigos (otra vez,
+ *     vuelve al zoom libre);
+ *   - L3 y/o L1 (opción NAH_SHOTBTN: l3, l1, ambos, no): captura de pantalla (rt/filters.c).
+ *
+ * Barra inferior (opción NAH_HUD): original | mini (se quita la barra; munición arriba a la derecha,
+ * misiones arriba a la izquierda y barra de vida sobre la cabeza al recibir daño) | oculta (sin nada).
  *
  * Distancia de visión: los enemigos ven al jugador cuando sus detectores (objetos colocados en cada enemigo
  * con la orden "CHECKFORPLR", listas Frames+0x29f0 y Frames+0x24f0) chocan con él. Se mide la anchura de
@@ -21,6 +30,7 @@
 
 void rt_log(const char *fmt, ...);
 int nah_in_game(void);
+void nah_shot_poll(void);
 
 #define G_MANAGER   0xd7e260ull
 #define F_DISPLAY_X 0x6034    /* Frame: esquina de la vista (x, y) */
@@ -38,6 +48,31 @@ static int automode;
 static float cx = SRC_W / 2, cy = PLAY_H / 2;
 static int have_center;
 static float sight;           /* anchura del detector más grande de la pantalla (0 = no medido) */
+static int hud_mode = -1;     /* 0 original, 1 mini, 2 oculta */
+static int zbtn = 3;          /* bits: 1 R3, 2 R1 */
+static int shotbtn = 3;       /* bits: 1 L3, 2 L1 */
+
+static void read_view_options(void) {
+    if (hud_mode >= 0) return;
+    const char *h = getenv("NAH_HUD"), *z = getenv("NAH_ZBTN"), *b = getenv("NAH_SHOTBTN");
+    hud_mode = h && !strcmp(h, "mini") ? 1 : h && !strcmp(h, "oculta") ? 2 : 0;
+    zbtn = z && !strcmp(z, "r3") ? 1 : z && !strcmp(z, "r1") ? 2 : 3;
+    shotbtn = b && !strcmp(b, "l3") ? 1 : b && !strcmp(b, "l1") ? 2 : b && !strcmp(b, "no") ? 0 : 3;
+    rt_log("vista: barra=%d botón zoom=%d botón captura=%d", hud_mode, zbtn, shotbtn);
+}
+int nah_hud_mode(void) { read_view_options(); return hud_mode; }
+
+/* jugando de verdad: pantalla de partida y grupo de juego activo (no en la carga ni en la pausa) */
+int nah_playing(void) {
+    static int last = -1;
+    int p = 0;
+    if (nah_in_game()) {
+        uint64_t f = LD64(0xd7e260ull);
+        p = f && LD8(f + 0x62b7) != 0;
+    }
+    if (p != last) { rt_log("jugando: %s", p ? "sí" : "no (carga, pausa o fin)"); last = p; }
+    return p;
+}
 
 int nah_zoom_enabled(void) {
     if (enabled < 0) {
@@ -139,7 +174,8 @@ static float detector_width(void) {
  * Devuelve 1 si hay que dibujar con zoom: zr = trozo de la textura (x, y desde abajo, ancho, alto) que va
  * a la franja de juego y *hud = altura de la barra (en píxeles de la textura). */
 int nah_zoom_update(float dt, float zr[4], float *hud) {
-    if (!nah_zoom_enabled() || !nah_in_game()) { have_center = 0; return 0; }
+    read_view_options();
+    if (!nah_playing()) { have_center = 0; return 0; }
     open_pads();
     if (dt > 0.1f) dt = 0.1f;
 
@@ -163,25 +199,33 @@ int nah_zoom_update(float dt, float zr[4], float *hud) {
     if (rt > 0.15f) rate += (rt - 0.15f) / 0.85f;
     if (lt > 0.15f) rate -= (lt - 0.15f) / 0.85f;
     static int r3_last;
-    int r3 = button(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+    int r3 = ((zbtn & 1) && button(SDL_CONTROLLER_BUTTON_RIGHTSTICK)) || ((zbtn & 2) && button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
     if (r3 && !r3_last) {
         automode = !automode;
         if (!automode) zoom = saved; else saved = zoom;
         rt_log("zoom: %s", automode ? "distancia de visión" : "libre");
     }
     r3_last = r3;
+    if (!nah_zoom_enabled()) rate = 0, automode = 0, zoom = 1;
     if (rate != 0) {
         if (automode) { automode = 0; zoom = shown; }
         zoom *= expf(rate * 1.4f * dt);
     }
-    if (automode) {
+    if (automode && nah_zoom_enabled()) {
         float half = sight > 0 ? sight + MARGIN : 0;
         zoom = half > 0 ? (SRC_W / 2) / half : 1.5f;
     }
     if (zoom < 1) zoom = 1;
     if (zoom > ZMAX) zoom = ZMAX;
     shown += (zoom - shown) * (dt * 8 > 1 ? 1 : dt * 8);
-    if (shown < 1.004f && zoom == 1) { shown = 1; have_center = 0; return 0; }
+    if (shown < 1.004f && zoom == 1) {
+        shown = 1; have_center = 0;
+        if (hud_mode == 0) return 0;
+        /* sin zoom pero sin barra: la zona de juego entera */
+        zr[0] = 0; zr[1] = HUD_H; zr[2] = SRC_W; zr[3] = PLAY_H;
+        *hud = 0;
+        return 1;
+    }
 
     /* centro: el jugador, suavizado */
     float px, py;
@@ -199,16 +243,68 @@ int nah_zoom_update(float dt, float zr[4], float *hud) {
     zr[1] = SRC_H - (y0 + h);   /* la textura tiene la y hacia arriba */
     zr[2] = w;
     zr[3] = h;
-    *hud = HUD_H;
+    *hud = hud_mode == 0 ? HUD_H : 0;
     return 1;
+}
+
+/* ---------------- botón de captura (lo lee filters.c) */
+static int shot_req;
+void nah_shot_poll(void) {
+    static int last;
+    open_pads();
+    int b = ((shotbtn & 1) && button(SDL_CONTROLLER_BUTTON_LEFTSTICK)) || ((shotbtn & 2) && button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+    if (b && !last) shot_req = 1;
+    last = b;
+}
+int nah_shot_take(void) { int r = shot_req; shot_req = 0; return r; }
+
+/* ---------------- vida del jugador (para la barra sobre la cabeza) */
+static double life_max;
+static uint64_t life_alt;
+/* fracción de vida (0..1) o -1 si no se sabe; *hx, *hy = encima de la cabeza (coordenadas del juego) */
+float nah_player_life(float *hx, float *hy) {
+    uint64_t f = frame_ptr();
+    if (!f) return -1;
+    uint64_t lo = LD64(f + 0x11f0);
+    if (!lo) return -1;
+    uint64_t la = LD64(lo + 0x20);
+    if (!la) return -1;
+    if (la != life_alt) { life_alt = la; life_max = 0; }
+    double v = LDF64(la + 0xb8);
+    if (v > life_max) life_max = v;
+    if (life_max <= 0) return -1;
+    int fi = (int)LD32(f + 0x18);
+    uint64_t obj = LD64(f + (fi == 3 ? 0x3eb0 : 0x5330));
+    if (!obj) return -1;
+    uint64_t box = LD64(obj + 0x28);
+    float x, top;
+    if (box) {
+        x = ((int)LD32(box + 8) + (int)LD32(box + 0x10)) * 0.5f;
+        top = (float)(int)LD32(box + 0xc);
+    } else {
+        int gx = (int)LD32(obj + 8), gy = (int)LD32(obj + 0xc);
+        uint64_t lay = LD64(obj + 0x10);
+        if (lay) { gx += (int)LD32(lay); gy += (int)LD32(lay + 4); }
+        x = (float)gx; top = gy - 40.0f;
+    }
+    *hx = x - (int)LD32(f + F_DISPLAY_X);
+    *hy = top - (int)LD32(f + F_DISPLAY_Y);
+    double r = v / life_max;
+    return (float)(r < 0 ? 0 : r > 1 ? 1 : r);
 }
 
 /* el juego no ve los controles del zoom (stick derecho, gatillos y R3) mientras se juega */
 int nah_zoom_hides_axis(int a) {
-    if (!nah_zoom_enabled() || !nah_in_game()) return 0;
+    if (!nah_zoom_enabled() || !nah_playing()) return 0;
     return a == SDL_CONTROLLER_AXIS_RIGHTX || a == SDL_CONTROLLER_AXIS_RIGHTY ||
            a == SDL_CONTROLLER_AXIS_TRIGGERLEFT || a == SDL_CONTROLLER_AXIS_TRIGGERRIGHT;
 }
 int nah_zoom_hides_button(int b) {
-    return b == SDL_CONTROLLER_BUTTON_RIGHTSTICK && nah_zoom_enabled() && nah_in_game();
+    read_view_options();
+    if (b == SDL_CONTROLLER_BUTTON_LEFTSTICK) return (shotbtn & 1) != 0;
+    if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) return (shotbtn & 2) && nah_playing();
+    if (!nah_zoom_enabled() || !nah_playing()) return 0;
+    if (b == SDL_CONTROLLER_BUTTON_RIGHTSTICK) return (zbtn & 1) != 0;
+    if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) return (zbtn & 2) != 0;
+    return 0;
 }

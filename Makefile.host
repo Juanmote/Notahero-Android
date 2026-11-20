@@ -6,4 +6,4 @@ build/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 nah: $(OBJS)
-	$(CC) -o $@ $(OBJS) -lSDL2 -lGL -lopenal -lm -lpthread -ldl -rdynamic
+	$(CC) -o $@ $(OBJS) -lSDL2 -lGL -lopenal -lm -lpthread -ldl -lz -rdynamic

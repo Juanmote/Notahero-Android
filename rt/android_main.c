@@ -57,6 +57,9 @@ int SDL_main(int argc, char **argv) {
     if (argc > 11 && argv[11][0]) setenv("NAH_GOD", argv[11], 1);
     if (argc > 12 && argv[12][0]) setenv("NAH_AMMO", argv[12], 1);
     if (argc > 13 && argv[13][0]) setenv("NAH_ZOOM", argv[13], 1);
+    if (argc > 14 && argv[14][0]) setenv("NAH_HUD", argv[14], 1);
+    if (argc > 15 && argv[15][0]) setenv("NAH_ZBTN", argv[15], 1);
+    if (argc > 16 && argv[16][0]) setenv("NAH_SHOTBTN", argv[16], 1);
     if (appdir) setenv("NAH_APPDIR", appdir, 1);
     rt_log("opciones: idioma=%s escalado=%s filtro=%s", getenv("NAH_LANG") ? getenv("NAH_LANG") : "-",
            getenv("NAH_SCALE") ? getenv("NAH_SCALE") : "-", getenv("NAH_SMOOTH") ? getenv("NAH_SMOOTH") : "-");
