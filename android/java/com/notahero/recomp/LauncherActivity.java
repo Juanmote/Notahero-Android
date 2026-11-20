@@ -268,6 +268,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Immersive.setup(this);
         NotAHeroApp.trace("launcher: abriendo");
         prefs = getSharedPreferences("opciones", MODE_PRIVATE);
         /* v0.13: la captura pasa a L3 de serie (L1 es la cámara lenta del juego) */
@@ -638,11 +639,7 @@ public class LauncherActivity extends Activity {
     /* antes solo había "suavizado / píxel duro" (clave smooth) */
     private String defaultFilter() { return "0".equals(prefs.getString("smooth", "1")) ? "sharp" : "smooth"; }
 
-    private void hideBars() {
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-    }
+    private void hideBars() { Immersive.apply(this); }
 
     @Override
     public void onWindowFocusChanged(boolean f) {
@@ -653,6 +650,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        hideBars();
         check();
         NotAHeroApp.trace("launcher: visible (" + (panel.getVisibility() == View.VISIBLE ? info.getText().toString().split("\n")[0] : "opciones") + ")");
     }

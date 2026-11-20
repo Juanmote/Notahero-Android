@@ -13,7 +13,10 @@ void rt_log(const char *fmt, ...);
 
 static int g_argc; static char **g_argv;
 static void *game_thread(void *p) {
-    rt_log("arrancando el juego");
+    /* el hilo del juego hace todo (lógica y dibujo): prioridad alta para que el planificador no lo deje en
+     * núcleos lentos ni lo retrase detrás de otros hilos (bajones momentáneos en consolas menos potentes) */
+    int pr = setpriority(PRIO_PROCESS, 0, -10);
+    rt_log("arrancando el juego (prioridad del hilo: %s)", pr == 0 ? "alta" : "normal");
     rt_run_main(g_argc, g_argv);
     return NULL;
 }

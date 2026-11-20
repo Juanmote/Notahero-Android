@@ -385,11 +385,21 @@ int nah_shot_take(void);
 /* color del fondo de la barra: el más repetido en la fila de abajo de la textura (y = 448 del juego) */
 static float bk_rgb[3];
 static int bk_ok;
+/* glReadPixels obliga a esperar a la GPU (un tirón de varios ms): antes se medía cada 2 s durante toda la
+ * partida y en consolas justas se notaba como bajones periódicos. Ahora solo en los primeros segundos de cada
+ * tramo de juego (al empezar el nivel o al salir de la pausa): 3 medidas en unos 3 s y ya. */
+int nah_playing(void);
 static void measure_backdrop(void) {
-    static double last;
+    static double last, since;
+    static int was, n;
     double t = now_s();
-    if (last && t - last < 2) return;
+    int pl = nah_playing();
+    if (!pl) { was = 0; return; }
+    if (!was) { was = 1; since = t; n = 0; last = 0; }
+    if (n >= 3 || t - since < 0.3 || t - since > 4.5) return;
+    if (last && t - last < 1.2) return;
     last = t;
+    n++;
     static unsigned char row[SRC_W * 4 * 3];
     GLint fb = 0;
     gl.GetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
@@ -741,6 +751,39 @@ static void maybe_screenshot(void) {
     if (pthread_create(&th, NULL, write_screenshot, NULL) == 0) pthread_detach(th); else ss_busy = 0;
 }
 
+/* ================= ayuda al planificador (Android 13+) =================
+ * APerformanceHint: se le dice a Android cuánto tarda cada fotograma (trabajo del hilo del juego entre dos
+ * cambios de búfer) frente al objetivo de 16,6 ms, y sube la frecuencia o pasa el hilo a núcleos grandes antes
+ * de que se pierdan fotogramas. Sin esto, en consolas con menos margen (Retroid Pocket Classic) había bajones
+ * momentáneos aunque la media iba sobrada. */
+#include <dlfcn.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+static void *ph_sess;
+static int (*ph_report)(void *, int64_t);
+static double ph_t0;
+static void perf_hint_begin(void) {
+    static int tried;
+    if (tried) return;
+    tried = 1;
+    void *(*getm)(void) = (void *(*)(void))dlsym(RTLD_DEFAULT, "APerformance_getManager");
+    void *(*create)(void *, const int32_t *, size_t, int64_t) =
+        (void *(*)(void *, const int32_t *, size_t, int64_t))dlsym(RTLD_DEFAULT, "APerformance_createSession");
+    ph_report = (int (*)(void *, int64_t))dlsym(RTLD_DEFAULT, "APerformance_reportActualWorkDuration");
+    if (!getm || !create || !ph_report) { rt_log("rendimiento: sin APerformanceHint (Android < 13)"); return; }
+    void *m = getm();
+    int32_t tid = (int32_t)syscall(SYS_gettid);
+    ph_sess = m ? create(m, &tid, 1, 16666667) : NULL;
+    rt_log("rendimiento: APerformanceHint %s", ph_sess ? "activo" : "no disponible");
+}
+static void perf_hint_frame_end(void) {
+    double t = now_s();
+    if (ph_sess && ph_t0 > 0) {
+        double d = t - ph_t0;
+        if (d > 0 && d < 1) ph_report(ph_sess, (int64_t)(d * 1e9));
+    }
+}
+
 /* SDL_GL_SwapWindow del juego */
 void X_SDL_GL_SwapWindow(Cpu *c) {
     SDL_Window *w = (SDL_Window *)c->r[7];
@@ -749,7 +792,10 @@ void X_SDL_GL_SwapWindow(Cpu *c) {
     static int last_frame = -2;
     int fi = nah_frame_index();
     if (fi != last_frame) { rt_log("pantalla %d%s", fi, (fi == 3 || fi == 22) ? " (partida)" : ""); last_frame = fi; }
+    perf_hint_begin();
     draw_filtered();
     maybe_screenshot();
+    perf_hint_frame_end();
     SDL_GL_SwapWindow(w);
+    ph_t0 = now_s();   /* el trabajo del siguiente fotograma empieza al volver del cambio de búfer */
 }

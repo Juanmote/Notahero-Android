@@ -43,7 +43,9 @@ public class NotAHeroActivity extends SDLActivity {
             if (dir != null) dir.mkdirs();
             File out = new File(dir != null ? dir : gamedir, "notahero_logcat.txt");
             Runtime.getRuntime().exec(new String[] { "logcat", "-c" }).waitFor();
-            logcat = Runtime.getRuntime().exec(new String[] { "logcat", "-v", "time", "-f", out.getAbsolutePath() });
+            /* solo lo del juego y los errores: el registro completo del sistema le costaba CPU y escrituras */
+            logcat = Runtime.getRuntime().exec(new String[] { "logcat", "-v", "time", "-f", out.getAbsolutePath(),
+                "NotAHero:V", "SDL:V", "SDL/APP:V", "SDLActivity:V", "SDLControllerManager:V", "DEBUG:V", "libc:V", "*:E" });
         } catch (Throwable t) { }
     }
 
@@ -55,6 +57,7 @@ public class NotAHeroActivity extends SDLActivity {
         File gd = new File(dir != null ? dir : "/sdcard/NotAHero");
         startLogcat(getExternalFilesDir(null), gd);
         super.onCreate(b);
+        Immersive.setup(this);
         TouchControls.profile = extra("profile");
         String vm = extra("vibrate");
         vibrate = !"0".equals(vm);
@@ -211,5 +214,11 @@ public class NotAHeroActivity extends SDLActivity {
     private String extra(String k) {
         String v = getIntent().getStringExtra(k);
         return v != null ? v : "";
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean f) {
+        super.onWindowFocusChanged(f);
+        if (f) Immersive.apply(this);
     }
 }
