@@ -536,7 +536,9 @@ static void draw_filtered(void) {
 
     GLboolean blend = gl.IsEnabled(GL_BLEND), scis = gl.IsEnabled(GL_SCISSOR_TEST);
     GLfloat clear[4];
-    GLint box[4];
+    GLint box[4], bsrc = GL_SRC_ALPHA, bdst = GL_ONE_MINUS_SRC_ALPHA;
+    gl.GetIntegerv(GL_BLEND_SRC, &bsrc);
+    gl.GetIntegerv(GL_BLEND_DST, &bdst);
     gl.GetFloatv(GL_COLOR_CLEAR_VALUE, clear);
     gl.GetIntegerv(GL_SCISSOR_BOX, box);
     if (blend) gl.Disable(GL_BLEND);
@@ -600,7 +602,7 @@ static void draw_filtered(void) {
     gl.TexCoordPointer(4, GL_FLOAT, 0, 0);
     gl.ClearColor(clear[0], clear[1], clear[2], clear[3]);
     gl.Scissor(box[0], box[1], box[2], box[3]);
-    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gl.BlendFunc((GLenum)bsrc, (GLenum)bdst);
     if (blend) gl.Enable(GL_BLEND); else gl.Disable(GL_BLEND);
     if (scis) gl.Enable(GL_SCISSOR_TEST); else gl.Disable(GL_SCISSOR_TEST);
 }
