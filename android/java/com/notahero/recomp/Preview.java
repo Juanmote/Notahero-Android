@@ -3,59 +3,31 @@ package com.notahero.recomp;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import java.io.DataInputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.BufferedInputStream;
 
 /* Vista previa de los filtros y colores del launcher.
- * Hace en Java lo mismo que el shader del juego (rt/filters.c) sobre un trozo ampliado de una captura:
- * la última que guardó el juego al jugar (captura_juego.rgba) o, si no hay, el fondo del launcher. */
+ * Hace en Java lo mismo que el shader del juego (rt/filters.c) sobre un trozo ampliado de una imagen fija
+ * de una partida (el primer nivel, con los dos personajes y los carteles del tutorial). */
 public class Preview {
     static final int SRC_W = 700, SRC_H = 450;
     private int[] src;          /* 700x450 ARGB */
     boolean fromGame;
 
-    /* carga la captura del juego (cabecera "NAHS", ancho, alto y RGBA de abajo arriba) */
+    /* imagen fija de una partida normal (res/drawable-nodpi/preview_juego.png, 700x450 como el juego) */
     void load(Context c) {
         src = null;
-        fromGame = false;
-        File f = new File(c.getExternalFilesDir(null), "captura_juego.rgba");
-        if (f.isFile()) {
-            try {
-                DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f), 65536));
-                byte[] h = new byte[12];
-                in.readFully(h);
-                int w = le(h, 4), hh = le(h, 8);
-                if (le(h, 0) == 0x5348414e && w == SRC_W && hh == SRC_H) {
-                    byte[] px = new byte[w * hh * 4];
-                    in.readFully(px);
-                    int[] out = new int[w * hh];
-                    for (int y = 0; y < hh; y++) {
-                        int row = (hh - 1 - y) * w * 4; /* GL guarda las filas de abajo arriba */
-                        for (int x = 0; x < w; x++) {
-                            int i = row + x * 4;
-                            out[y * w + x] = 0xff000000 | ((px[i] & 255) << 16) | ((px[i + 1] & 255) << 8) | (px[i + 2] & 255);
-                        }
-                    }
-                    src = out;
-                    fromGame = true;
-                }
-                in.close();
-            } catch (Exception e) { src = null; }
-        }
-        if (src == null) {
-            /* sin captura: el fondo del launcher reducido a 700x450 */
-            int id = c.getResources().getIdentifier("wp_169", "drawable", c.getPackageName());
-            Bitmap b = id != 0 ? BitmapFactory.decodeResource(c.getResources(), id) : null;
-            if (b != null) {
-                Bitmap s = Bitmap.createScaledBitmap(b, SRC_W, SRC_H, true);
-                src = new int[SRC_W * SRC_H];
-                s.getPixels(src, 0, SRC_W, 0, 0, SRC_W, SRC_H);
-            } else {
-                src = new int[SRC_W * SRC_H];
-                for (int i = 0; i < src.length; i++) src[i] = 0xff000000 | ((i % SRC_W) * 255 / SRC_W) << 16 | ((i / SRC_W) * 255 / SRC_H) << 8 | 160;
-            }
+        fromGame = true;
+        int id = c.getResources().getIdentifier("preview_juego", "drawable", c.getPackageName());
+        if (id == 0) { fromGame = false; id = c.getResources().getIdentifier("wp_169", "drawable", c.getPackageName()); }
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inScaled = false;
+        Bitmap b = id != 0 ? BitmapFactory.decodeResource(c.getResources(), id, o) : null;
+        if (b != null) {
+            Bitmap s = b.getWidth() == SRC_W && b.getHeight() == SRC_H ? b : Bitmap.createScaledBitmap(b, SRC_W, SRC_H, true);
+            src = new int[SRC_W * SRC_H];
+            s.getPixels(src, 0, SRC_W, 0, 0, SRC_W, SRC_H);
+        } else {
+            src = new int[SRC_W * SRC_H];
+            for (int i = 0; i < src.length; i++) src[i] = 0xff000000 | ((i % SRC_W) * 255 / SRC_W) << 16 | ((i / SRC_W) * 255 / SRC_H) << 8 | 160;
         }
     }
 
@@ -120,13 +92,13 @@ public class Preview {
         if (src == null || w <= 0 || h <= 0) return null;
         final int Z = 3;
         cw = Math.min(SRC_W, (w + Z - 1) / Z); ch = Math.min(SRC_H, (h + Z - 1) / Z);
-        /* centrado un poco por debajo de la mitad, donde suelen estar los personajes */
-        cx0 = (SRC_W - cw) / 2; cy0 = Math.max(0, Math.min(SRC_H - ch, (int) (SRC_H * 0.58f) - ch / 2));
+        /* centrado en los personajes de la imagen fija (x 300, y 205) */
+        cx0 = Math.max(0, Math.min(SRC_W - cw, 300 - cw / 2)); cy0 = Math.max(0, Math.min(SRC_H - ch, 205 - ch / 2));
         int mode = filter.equals("sharp") ? 1 : filter.equals("nitido") ? 2 : filter.equals("scan") ? 3 : filter.equals("crt") ? 4 : filter.equals("lcd") ? 5 : 0;
         float[] cm = colorMatrix(pal, bright);
         boolean gb = pal.equals("gb");
         float sc = (float) w / cw;
-        sc = Math.max(1, (float) Math.floor(sc));
+        sc = Math.max(1, sc);
         int[] out = new int[w * h];
         float[] col = tmp;
         for (int oy = 0; oy < h; oy++) {

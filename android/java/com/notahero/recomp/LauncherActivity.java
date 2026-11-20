@@ -80,6 +80,10 @@ public class LauncherActivity extends Activity {
     private static final String[] HUD_NAME = { "Minimalista", "Original", "Oculta" };
     private static final String[] ZBTN_ID = { "ambos", "r3", "r1" };
     private static final String[] ZBTN_NAME = { "R3 y R1", "R3", "R1" };
+    private static final String[] PROFILE_ID = { "principal", "desbloqueado" };
+    private static final String[] PROFILE_NAME = { "Principal", "Todo desbloqueado" };
+    private static final String[] DIFF_ID = { "facil", "normal", "dificil", "muy", "extremo" };
+    private static final String[] DIFF_NAME = { "Fácil (daño x0,5)", "Normal", "Difícil (daño x1,5)", "Muy difícil (daño x2)", "Un toque" };
     private static final String[] SHOT_ID = { "ambos", "l3", "l1", "no" };
     private static final String[] SHOT_NAME = { "L3 y L1", "L3", "L1", "Desactivada" };
     private static final String[] ZOOM_NAME = { "Activado (normal)", "Activado (x1,5)", "Activado (x2)", "Distancia de visión", "Desactivado" };
@@ -161,13 +165,33 @@ public class LauncherActivity extends Activity {
     }
 
     /* ===== partida: el juego la guarda en Bin/Profile.ini (progreso, estadísticas y botones) ===== */
+    private boolean unlockedProfile() { return "desbloqueado".equals(prefs.getString("profile", "principal")); }
+
+    /* partida del perfil elegido: la principal en Bin/Profile.ini y la desbloqueada en Bin/Desbloqueado/Profile.INI
+     * (rt/libc_shim.c lleva ahí los accesos del juego cuando se juega con ese perfil) */
     private File saveFile(boolean forWrite) {
         if (game == null) return null;
-        for (String n : new String[] { "Bin/Profile.ini", "Bin/Profile.INI", "Bin/profile.ini" }) {
+        String[] names = unlockedProfile() ? new String[] { "Bin/Desbloqueado/Profile.INI", "Bin/Desbloqueado/Profile.ini" }
+            : new String[] { "Bin/Profile.ini", "Bin/Profile.INI", "Bin/profile.ini" };
+        for (String n : names) {
             File f = new File(game, n);
             if (f.isFile()) return f;
         }
-        return forWrite ? new File(game, "Bin/Profile.ini") : null;
+        return forWrite ? new File(game, names[0]) : null;
+    }
+
+    /* la primera vez que se juega con el perfil desbloqueado se crea con la partida completa que va en la APK
+     * (todos los personajes y niveles, también los del DLC) */
+    private void seedUnlockedProfile() {
+        if (game == null || !unlockedProfile()) return;
+        File f = new File(game, "Bin/Desbloqueado/Profile.INI");
+        if (f.isFile() || new File(game, "Bin/Desbloqueado/Profile.ini").isFile()) return;
+        try {
+            f.getParentFile().mkdirs();
+            int id = getResources().getIdentifier("perfil_desbloqueado", "raw", getPackageName());
+            copy(getResources().openRawResource(id), new FileOutputStream(f));
+            NotAHeroApp.trace("perfil desbloqueado creado: " + f);
+        } catch (Exception e) { NotAHeroApp.trace("no se pudo crear el perfil desbloqueado: " + e); }
     }
 
     private static void copy(InputStream in, OutputStream out) throws IOException {
@@ -246,6 +270,12 @@ public class LauncherActivity extends Activity {
         super.onCreate(b);
         NotAHeroApp.trace("launcher: abriendo");
         prefs = getSharedPreferences("opciones", MODE_PRIVATE);
+        /* v0.13: la captura pasa a L3 de serie (L1 es la cámara lenta del juego) */
+        if (!prefs.getBoolean("v13", false)) {
+            SharedPreferences.Editor ed = prefs.edit().putBoolean("v13", true);
+            if ("ambos".equals(prefs.getString("shot", "ambos"))) ed.putString("shot", "l3");
+            ed.apply();
+        }
 
         /* tamaño real de la pantalla en horizontal, para elegir el fondo (16:9, 4:3 u 8:7) y la disposición */
         DisplayMetrics dm = new DisplayMetrics();
@@ -467,7 +497,7 @@ public class LauncherActivity extends Activity {
         content.addView(pv, pvl);
         if (preview == null) preview = new Preview();
         preview.load(this);
-        previewNote.setText(preview.fromGame ? "Vista previa ampliada (última partida)" : "Vista previa ampliada\n(juega un poco para verla con el juego)");
+        previewNote.setText("Vista previa ampliada");
         previewSize = new int[] { pw - 2 * pad, ph - 2 * pad };
         openPanel("IMAGEN", content, mImagen);
         updatePreview();
@@ -507,13 +537,14 @@ public class LauncherActivity extends Activity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout a = column(), b = column();
+        a.addView(cycler("Dificultad", "diff", DIFF_ID, DIFF_NAME, "normal"));
         a.addView(cycler("Diálogos", "dialog", DIALOG_ID, DIALOG_NAME, "1"));
         a.addView(cycler("Zoom", "zoom", ZOOM_ID, ZOOM_NAME, "1"));
         a.addView(cycler("Zoom de visión", "zbtn", ZBTN_ID, ZBTN_NAME, "ambos"));
         a.addView(cycler("Barra inferior", "hud", HUD_ID, HUD_NAME, "mini"));
         b.addView(cycler("Invulnerable", "god", ONOFF_ID, ONOFF_NAME, "0"));
         b.addView(cycler("Munición infinita", "ammo", ONOFF_ID, ONOFF_NAME, "0"));
-        b.addView(cycler("Captura", "shot", SHOT_ID, SHOT_NAME, "ambos"));
+        b.addView(cycler("Captura", "shot", SHOT_ID, SHOT_NAME, "l3"));
         content.addView(a);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
         bl.leftMargin = Math.round(screenH * 0.03f);
@@ -521,7 +552,7 @@ public class LauncherActivity extends Activity {
         LinearLayout all = column();
         all.addView(content);
         TextView note = new TextView(this);
-        note.setText("Zoom: stick derecho o R2/L2. Zoom de visión: ajusta el zoom a lo que ven los enemigos. Captura: se guarda en NotAHero/Capturas.\nOjo: R1 y L1 son por defecto arma especial y cámara lenta; si los usas aquí, cambia esos controles en las opciones del juego.");
+        note.setText("Zoom: stick derecho o R2/L2. Zoom de visión: ajusta el zoom a lo que ven los enemigos. Captura: se guarda en NotAHero/Capturas.\nMando de serie: Y disparo, B deslizar, A lanzar, X recargar, L1 cámara lenta (R1 queda libre para el zoom). Si pones la captura en L1, cambia la cámara lenta en las opciones del juego.");
         note.setTextColor(Color.rgb(220, 200, 230));
         note.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.026f);
         note.setGravity(Gravity.CENTER);
@@ -589,9 +620,19 @@ public class LauncherActivity extends Activity {
 
     private void openPartida() {
         LinearLayout opts = column();
+        opts.addView(cycler("Perfil", "profile", PROFILE_ID, PROFILE_NAME, "principal"));
         opts.addView(action("Exportar", "copia a Descargas", new View.OnClickListener() { public void onClick(View v) { exportSave(); } }));
         opts.addView(action("Importar", "elegir archivo", new View.OnClickListener() { public void onClick(View v) { importSave(); } }));
-        openPanel("PARTIDA", opts, mPartida);
+        LinearLayout all = column();
+        all.addView(opts);
+        TextView note = new TextView(this);
+        note.setText("Todo desbloqueado: partida aparte con todos los personajes y niveles (también el DLC). La principal no se toca. Con este perfil no se consiguen logros.\nExportar e importar usan el perfil elegido.");
+        note.setTextColor(Color.rgb(220, 200, 230));
+        note.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.026f);
+        note.setGravity(Gravity.CENTER);
+        note.setPadding(0, screenH / 60, 0, 0);
+        all.addView(note, new LinearLayout.LayoutParams(Math.round(btnW * 2.1f), -2));
+        openPanel("PARTIDA", all, mPartida);
     }
 
     /* antes solo había "suavizado / píxel duro" (clave smooth) */
@@ -660,6 +701,7 @@ public class LauncherActivity extends Activity {
         String lang = prefs.getString("lang", "auto");
         if (lang.equals("auto")) lang = systemLanguage();
         NotAHeroApp.trace("JUGAR pulsado");
+        seedUnlockedProfile();
         final String fFilter = prefs.getString("filter", defaultFilter());
         /* el escalado propio del juego solo se usa con "Suavizado"; con los demás se apaga (lo hace el shader o es píxel duro) */
         final String fLang = lang, fScale = prefs.getString("scale", "0"), fSmooth = fFilter.equals("smooth") ? "1" : "0";
@@ -700,7 +742,9 @@ public class LauncherActivity extends Activity {
                 i.putExtra("ammo", prefs.getString("ammo", "0"));
                 i.putExtra("hud", prefs.getString("hud", "mini"));
                 i.putExtra("zbtn", prefs.getString("zbtn", "ambos"));
-                i.putExtra("shot", prefs.getString("shot", "ambos"));
+                i.putExtra("shot", prefs.getString("shot", "l3"));
+                i.putExtra("diff", prefs.getString("diff", "normal"));
+                i.putExtra("profile", prefs.getString("profile", "principal"));
                 startActivity(i);
                 finish();
             } });

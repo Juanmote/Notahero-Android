@@ -258,10 +258,13 @@ void nah_shot_poll(void) {
 }
 int nah_shot_take(void) { int r = shot_req; shot_req = 0; return r; }
 
-/* ---------------- vida del jugador (para la barra sobre la cabeza) */
-static double life_max;
-static uint64_t life_alt;
-/* fracción de vida (0..1) o -1 si no se sabe; *hx, *hy = encima de la cabeza (coordenadas del juego) */
+/* ---------------- vida del jugador (para la barra sobre la cabeza)
+ * La vida es el valor +0xb8 del objeto de Frames+0x11f0: máximo 5 (el juego la limita a 5 en el evento 2128 y la
+ * regenera de 1 en 1 cada medio segundo sin recibir daño, evento 2124). Algunos eventos suman de golpe (+1, +5)
+ * antes de que el límite la recorte, así que el máximo no se mide: es 5. Antes se tomaba el mayor valor visto y,
+ * tras una de esas sumas, la barra ya no se llenaba nunca (5 de 6) y se quedaba en pantalla. */
+#define LIFE_MAX 5.0
+/* vida (0..5) o -1 si no se sabe; *hx, *hy = encima de la cabeza (coordenadas del juego) */
 float nah_player_life(float *hx, float *hy) {
     uint64_t f = frame_ptr();
     if (!f) return -1;
@@ -269,10 +272,7 @@ float nah_player_life(float *hx, float *hy) {
     if (!lo) return -1;
     uint64_t la = LD64(lo + 0x20);
     if (!la) return -1;
-    if (la != life_alt) { life_alt = la; life_max = 0; }
     double v = LDF64(la + 0xb8);
-    if (v > life_max) life_max = v;
-    if (life_max <= 0) return -1;
     int fi = (int)LD32(f + 0x18);
     uint64_t obj = LD64(f + (fi == 3 ? 0x3eb0 : 0x5330));
     if (!obj) return -1;
@@ -289,8 +289,7 @@ float nah_player_life(float *hx, float *hy) {
     }
     *hx = x - (int)LD32(f + F_DISPLAY_X);
     *hy = top - (int)LD32(f + F_DISPLAY_Y);
-    double r = v / life_max;
-    return (float)(r < 0 ? 0 : r > 1 ? 1 : r);
+    return (float)(v < 0 ? 0 : v > LIFE_MAX ? LIFE_MAX : v);
 }
 
 /* el juego no ve los controles del zoom (stick derecho, gatillos y R3) mientras se juega */

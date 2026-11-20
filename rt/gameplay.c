@@ -18,6 +18,8 @@
  *     objeto de Frames+0x1270 y lo aplica Frames::event_func_301 (0x67d4e0, envuelta): con el truco se pone
  *     a 0 antes. Si N llega a ser negativo, el evento siguiente resta 10 a A (muerte). Además N y A no bajan
  *     nunca del máximo visto (por si hay daño por otras vías: explosiones, caídas...).
+ *   - Dificultad (NAH_DIFF): el mismo acumulador de daño se multiplica (fácil x0,5, difícil x1,5, muy difícil x2,
+ *     un toque x6). La vida máxima es 5 (se regenera de 1 en 1) y se muere al bajar de 0.
  *
  * Logros: SteamObject::unlock_achievement (0x92c710) está sustituida: guarda el logro en logros.txt
  * (carpeta de la app) y avisa a Java para mostrar el aviso en pantalla. */
@@ -54,6 +56,9 @@ void F_635490_orig(Cpu *c);
 
 /* ---------------- opciones (variables de entorno puestas por android_main.c) */
 static int opt_read, opt_ff = 0, opt_dialog = 1, opt_god, opt_ammo;
+static double opt_dmg = 1.0;             /* dificultad: multiplicador del daño que recibe el jugador */
+static const char *opt_diff = "normal";
+int nah_profile_unlocked(void);          /* libc_shim.c */
 static void read_options(void);
 int nah_ff_enabled(void) { read_options(); return opt_ff > 1; }
 
@@ -68,6 +73,11 @@ static void read_options(void) {
     opt_dialog = envint("NAH_DIALOG", 1);   /* 1 = normal; 2..4 = factor en diálogos */
     opt_god = envint("NAH_GOD", 0);
     opt_ammo = envint("NAH_AMMO", 0);
+    const char *d = getenv("NAH_DIFF");
+    if (d && *d) opt_diff = d;
+    opt_dmg = !strcmp(opt_diff, "facil") ? 0.5 : !strcmp(opt_diff, "dificil") ? 1.5 : !strcmp(opt_diff, "muy") ? 2.0
+            : !strcmp(opt_diff, "extremo") ? 6.0 : 1.0;
+    rt_log("dificultad: %s (daño x%.1f), perfil: %s", opt_diff, opt_dmg, nah_profile_unlocked() ? "desbloqueado" : "principal");
     if (opt_ff > 4) opt_ff = 4;
     if (opt_dialog > 4) opt_dialog = 4;
     rt_log("juego: avance rápido %s, diálogos x%d, invulnerable %s, munición infinita %s",
@@ -179,6 +189,26 @@ static void apply_cheats(uint64_t frame) {
     }
 }
 
+/* ---------------- controles por defecto del port
+ * El objeto de configuración del mando (Frames+0x370) guarda el botón de cada acción en sus valores alterables
+ * (números de Chowdren: 1 A, 2 B, 3 X, 4 Y, 5 LB, 6 RB, 7 Back, 8 Start). Cuando el juego pone los suyos de
+ * serie (sin configuración propia, SETUP=0, o con "restablecer" en las opciones) son X disparo, A deslizar,
+ * B recargar, RB lanzar, LB cámara lenta: se cambian por los del port, que dejan libres R1 (zoom) y L3 (captura):
+ *   Y disparo, B deslizar, X recargar, A lanzar (el resto igual). Al guardar, el juego los escribe en Profile.ini. */
+#define CTRL_LIST 0x370
+static const int ctl_off[7] = { 0x58, 0x60, 0x68, 0x70, 0x98, 0x78, 0x80 };  /* disparo, deslizar, recargar, lanzar, cámara lenta, reiniciar, pausa */
+static const double ctl_game[7] = { 3, 1, 2, 6, 5, 7, 8 };
+static const double ctl_port[7] = { 4, 2, 3, 1, 5, 7, 8 };
+static void port_default_controls(uint64_t frame) {
+    uint64_t o = LD64(frame + CTRL_LIST);
+    if (!o) return;
+    uint64_t a = LD64(o + 0x20);
+    if (!a) return;
+    for (int i = 0; i < 7; i++) if (LDF64(a + ctl_off[i]) != ctl_game[i]) return;
+    for (int i = 0; i < 7; i++) STF64(a + ctl_off[i], ctl_port[i]);
+    rt_log("controles: los de serie del juego cambiados por los del port (Y disparo, B deslizar, X recargar, A lanzar)");
+}
+
 /* memoria en uso (para valorar el rebobinado): se apunta en cada cambio de pantalla */
 static void log_memory(int fi) {
     struct mallinfo mi = mallinfo();
@@ -202,6 +232,7 @@ void WR_frame_update(Cpu *c) {
     int n = speed_factor();
     uint64_t r = call_orig(c, self);
     apply_cheats(self);
+    port_default_controls(self);
     for (int k = 1; k < n && (r & 0xff); k++) {
         if ((int)LD32(self + 0x18) != fi) break;
         clear_once_inputs();
@@ -217,9 +248,13 @@ void F_67d4e0_orig(Cpu *c);
 void WR_player_hit(Cpu *c) {
     uint64_t self = c->r[7];
     read_options();
-    if (opt_god) {
-        uint64_t da = first_alt(self, FR_DMG_LIST);
-        if (da) STF64(da + ALT_DMG, 0.0);
+    uint64_t da = first_alt(self, FR_DMG_LIST);
+    if (da) {
+        if (opt_god) STF64(da + ALT_DMG, 0.0);
+        else if (opt_dmg != 1.0) {
+            double d = LDF64(da + ALT_DMG);
+            if (d > 0) STF64(da + ALT_DMG, d * opt_dmg);
+        }
     }
     c->r[4] -= 8; ST64(c->r[4], 0);
     F_67d4e0_orig(c);
@@ -264,6 +299,7 @@ void OV_unlock_achievement(Cpu *c) {
     uint64_t str = c->r[6];
     const char *id = str ? (const char *)LD64(str) : NULL;
     if (!id || !*id) return;
+    if (nah_profile_unlocked()) { rt_log("logro %s: no cuenta con el perfil desbloqueado", id); return; }
     char path[1024];
     const char *dir = getenv("NAH_APPDIR");
     snprintf(path, sizeof path, "%s/logros.txt", dir && *dir ? dir : ".");
@@ -273,7 +309,7 @@ void OV_unlock_achievement(Cpu *c) {
         char stamp[32];
         time_t t = time(NULL);
         strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M", localtime(&t));
-        fprintf(f, "%s %s%s\n", id, stamp, (opt_god || opt_ammo) ? " trucos" : "");
+        fprintf(f, "%s %s%s\n", id, stamp, (opt_god || opt_ammo) ? " trucos" : opt_dmg < 1.0 ? " facil" : "");
         fclose(f);
     }
     rt_log("LOGRO desbloqueado: %s", id);

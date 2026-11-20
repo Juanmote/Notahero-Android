@@ -1,4 +1,4 @@
-/* Filtros y colores de imagen, captura para la vista previa del launcher y estado "en partida".
+/* Filtros y colores de imagen, barra minimalista, capturas de pantalla y estado "en partida".
  *
  * El juego dibuja a 700x450 en un framebuffer (screen_fbo) y en platform_swap_buffers lo escala a la pantalla
  * y llama a SDL_GL_SwapWindow. Aquí se intercepta SDL_GL_SwapWindow: si hay un filtro elegido, se vuelve a
@@ -9,7 +9,6 @@
  *   NAH_FILTER  smooth | sharp | nitido | scan | crt | lcd   (smooth y sharp son los del propio juego)
  *   NAH_COLOR   normal | vivos | calidos | frios | sepia | bn   (gb ya no existe: se toma como normal)
  *   NAH_BRIGHT  -10, 0, 10, 20 (porcentaje)
- *   NAH_APPDIR  carpeta donde se guarda la captura para la vista previa (captura_juego.rgba)
  */
 #include "shim.h"
 #include "SDL.h"
@@ -52,8 +51,9 @@ int nah_in_game(void) {
     return i == 3 || i == 22;
 }
 #ifdef __ANDROID__
+int nah_playing(void);  /* zoom.c: partida en marcha (no carga, pausa ni fin) */
 JNIEXPORT jint JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeInGame(JNIEnv *env, jclass cls) {
-    return nah_in_game();
+    return nah_playing();
 }
 #endif
 
@@ -188,7 +188,7 @@ static const char *FS =
     "#elif MODE == 1\n"
     "  vec3 c = nearest(p);\n"
     "#else\n"
-    "  vec3 c = sharp(p, floor(sc));\n"
+    "  vec3 c = sharp(p, sc);\n"
     "#endif\n"
     "#if MODE == 3 || MODE == 4\n"
     "  float fy = fract(p.y) - 0.5;\n"
@@ -239,11 +239,18 @@ static const char *FS_OV =
     "  gl_FragColor = vec4(0.0, 0.0, 0.0, o);\n"
     "}\n";
 
+/* color liso con transparencia (barra de vida sobre la cabeza) */
+static const char *FS_COL =
+    "uniform vec4 col;\n"
+    "varying vec2 uv;\n"
+    "void main() { gl_FragColor = col; }\n";
+
 static int mode = -1;      /* -1: sin filtro propio (el del juego) */
 static int base_mode;      /* filtro elegido (0 suavizado, 1 píxel duro, ...) aunque lo dibuje el juego */
 static float cmat[16], coff[4];
 static struct { GLuint prog; GLint tex, src, dst, org, cm, co, zr, hb; int broken; } P[6];
 static struct { GLuint prog; GLint tex, src, bk, okbk, cm, co; int broken; } OV;
+static struct { GLuint prog; GLint col; int broken; } CO;
 static int gl_loaded;
 
 static GLuint compile(GLenum t, const char *head, const char *body) {
@@ -292,6 +299,14 @@ static int build_ov(void) {
     OV.cm = gl.GetUniformLocation(prog, "cm");
     OV.co = gl.GetUniformLocation(prog, "co");
     rt_log("barra: shader de piezas listo");
+    return 1;
+}
+
+static int build_col(void) {
+    GLuint prog = link_prog("#version 120\n", FS_COL);
+    if (!prog) return 0;
+    CO.prog = prog;
+    CO.col = gl.GetUniformLocation(prog, "col");
     return 1;
 }
 
@@ -358,49 +373,7 @@ static void read_options(void) {
     rt_log("filtros: filtro=%s colores=%s brillo=%d -> %s", f, p, br, mode < 0 ? "el del juego" : "shader propio");
 }
 
-/* ================= captura para la vista previa ================= */
-static unsigned char *shot;
-static volatile int shot_busy;
-
-static void *write_shot(void *arg) {
-    const char *dir = getenv("NAH_APPDIR");
-    if (dir && *dir) {
-        char path[1024], tmp[1024];
-        snprintf(path, sizeof path, "%s/captura_juego.rgba", dir);
-        snprintf(tmp, sizeof tmp, "%s.tmp", path);
-        FILE *o = fopen(tmp, "wb");
-        if (o) {
-            int hdr[3] = { 0x5348414e /* "NAHS" */, SRC_W, SRC_H };
-            fwrite(hdr, sizeof hdr, 1, o);
-            fwrite(shot, SRC_W * SRC_H * 4, 1, o);
-            fclose(o);
-            rename(tmp, path);
-        }
-    }
-    shot_busy = 0;
-    return NULL;
-}
-
 static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
-
-/* una captura a los 15 s de empezar a jugar y luego cada 90 s (solo en partida, no en menús) */
-static void maybe_capture(void) {
-    static double game_since = 0, last = 0;
-    if (!nah_in_game()) { game_since = 0; return; }
-    double t = now_s();
-    if (game_since == 0) game_since = t;
-    if (t - game_since < 15 || (last && t - last < 90) || shot_busy) return;
-    if (!gl_loaded && !(gl_loaded = load_gl())) return;
-    last = t;
-    if (!shot) shot = malloc(SRC_W * SRC_H * 4);
-    if (!shot) return;
-    gl.BindFramebuffer(GL_FRAMEBUFFER, LD32(G_FBO_ID));
-    gl.ReadPixels(0, 0, SRC_W, SRC_H, GL_RGBA, GL_UNSIGNED_BYTE, shot);
-    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-    shot_busy = 1;
-    pthread_t th;
-    if (pthread_create(&th, NULL, write_shot, NULL) == 0) pthread_detach(th); else shot_busy = 0;
-}
 
 /* ================= dibujo con filtro, vista y barra ================= */
 int nah_zoom_update(float dt, float zr[4], float *hud);  /* rt/zoom.c */
@@ -442,14 +415,6 @@ static void measure_backdrop(void) {
     bk_rgb[0] = p[0] / 255.0f; bk_rgb[1] = p[1] / 255.0f; bk_rgb[2] = p[2] / 255.0f;
 }
 
-/* un rectángulo de color (ventana, y desde abajo) con el scissor */
-static void fill(int x, int y, int w, int h, float r, float g, float b) {
-    if (w <= 0 || h <= 0) return;
-    gl.Scissor(x, y, w, h);
-    gl.ClearColor(r, g, b, 1);
-    gl.Clear(GL_COLOR_BUFFER_BIT);
-}
-
 /* dibuja un trozo de la textura (x0..x1, y0..y1 en coordenadas del juego, y hacia abajo) en la ventana */
 static void draw_piece(float gx0, float gy0, float gx1, float gy1, float wx, float wy, float sc, int sw, int sh) {
     float ww = (gx1 - gx0) * sc, wh = (gy1 - gy0) * sc;
@@ -461,6 +426,8 @@ static void draw_piece(float gx0, float gy0, float gx1, float gy1, float wx, flo
     gl.TexCoordPointer(2, GL_FLOAT, 0, t);
     gl.DrawArrays(GL_TRIANGLES, 0, 6);
 }
+
+static void draw_life(int X, int Y, int W, int H, const float zr[4], int sw, int sh);
 
 /* barra "mini": piezas de la barra arriba y vida sobre la cabeza.
  * (X, Y, W, H): zona de juego en la ventana (Y desde abajo); zr: trozo de la textura que se ve en ella */
@@ -488,29 +455,88 @@ static void draw_mini_hud(int X, int Y, int W, int H, const float zr[4], int sw,
     gl.UseProgram(0);
     gl.Disable(GL_BLEND);
 
-    /* vida sobre la cabeza, solo si no está llena */
+    draw_life(X, Y, W, H, zr, sw, sh);
+}
+
+/* rectángulo de color con transparencia (ventana, y desde abajo) */
+static void rect(float x, float y, float w, float h, float r, float g, float b, float a, int sw, int sh) {
+    if (w <= 0 || h <= 0 || a <= 0.003f) return;
+    float X0 = 2 * x / sw - 1, X1 = 2 * (x + w) / sw - 1, Y0 = 2 * y / sh - 1, Y1 = 2 * (y + h) / sh - 1;
+    float v[12] = { X0, Y0, X1, Y0, X1, Y1, X1, Y1, X0, Y1, X0, Y0 };
+    static const float t[12] = { 0 };
+    gl.VertexPointer(2, GL_FLOAT, 0, v);
+    gl.TexCoordPointer(2, GL_FLOAT, 0, t);
+    gl.Uniform4f(CO.col, r, g, b, a > 1 ? 1 : a);
+    gl.DrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+/* Vida sobre la cabeza: 5 rayas verticales rojas con borde negro, como la caja de vida de la barra original.
+ * Al perder una raya se pone blanca y se desvanece; al recuperarla aparece en blanco y pasa a rojo.
+ * Con la vida llena (y las animaciones acabadas) el indicador se desvanece y no se ve. */
+#define LIFE_N 5
+static void draw_life(int X, int Y, int W, int H, const float zr[4], int sw, int sh) {
+    static float t[LIFE_N], all = 0, full_for = 10;
+    static int on[LIFE_N], init;
+    static double last;
+    double now = now_s();
+    float dt = last ? (float)(now - last) : 0.016f;
+    last = now;
+    if (dt > 0.1f) dt = 0.1f;
     float hx, hy;
     float life = nah_player_life(&hx, &hy);
-    static float shown_life = 1, hold;
-    if (life < 0) return;
-    if (life < 0.999f) hold = 1.0f; else if (hold > 0) hold -= 1 / 60.0f;
-    shown_life += (life - shown_life) * 0.3f;
-    if (life >= 0.999f && hold <= 0) { shown_life = 1; return; }
+    if (life < 0) { all = 0; init = 0; return; }
+    if (!init) { init = 1; for (int i = 0; i < LIFE_N; i++) { on[i] = life >= i + 0.5f; t[i] = 10; } }
+    int busy = 0, full = 1;
+    for (int i = 0; i < LIFE_N; i++) {
+        int o = life > i + 0.01f;   /* raya con algo de vida */
+        if (o != on[i]) { on[i] = o; t[i] = 0; }
+        else t[i] += dt;
+        if (t[i] < 0.45f) busy = 1;
+        if (life < i + 0.99f) full = 0;
+    }
+    if (!full || busy) full_for = 0; else full_for += dt;
+    /* aparece rápido; se va medio segundo después de llenarse */
+    if (full_for < 0.5f) all += dt * 8; else all -= dt * 3;
+    if (all > 1) all = 1;
+    if (all <= 0) { all = 0; return; }
+    if (CO.broken) return;
+    if (!CO.prog && !build_col()) { CO.broken = 1; return; }
+
     /* coordenadas del juego -> ventana */
     float u = (hx - zr[0]) / zr[2], v = ((SRC_H - hy) - zr[1]) / zr[3];
     if (u < -0.1f || u > 1.1f || v < -0.1f || v > 1.2f) return;
     float zoom = SRC_W / zr[2];
     float bs = W / (float)SRC_W * (zoom > 1.6f ? 1.6f : zoom);
-    int bw = (int)(30 * bs), bh = (int)(4 * bs), o = (int)(bs > 2 ? bs : 2);
-    int cx = X + (int)(u * W), by = Y + (int)(v * H) + (int)(6 * bs);
-    if (by + bh + o > Y + H) by = Y + H - bh - o;
-    int bx = cx - bw / 2;
-    gl.Enable(GL_SCISSOR_TEST);
-    fill(bx - o, by - o, bw + 2 * o, bh + 2 * o, 0, 0, 0);
-    fill(bx, by, bw, bh, 0.35f, 0.05f, 0.08f);
-    float r = shown_life < 0.5f ? 1.0f : 1.0f - (shown_life - 0.5f) * 1.6f, g = shown_life > 0.5f ? 0.9f : shown_life * 1.8f;
-    fill(bx, by, (int)(bw * shown_life + 0.5f), bh, r, g, 0.1f);
-    gl.Disable(GL_SCISSOR_TEST);
+    float o = bs < 2 ? 2 : (float)(int)(bs + 0.5f);          /* borde negro: 1 píxel del juego */
+    float rw = (float)(int)(3 * bs + 0.5f), rh = (float)(int)(9 * bs + 0.5f), gap = (float)(int)(2 * bs + 0.5f);
+    if (rw < 3) rw = 3;
+    if (rh < 8) rh = 8;
+    if (gap < 2) gap = 2;
+    float tw = LIFE_N * rw + (LIFE_N - 1) * gap;
+    float bx = (float)(int)(X + u * W - tw / 2), by = (float)(int)(Y + v * H + 5 * bs);
+    if (by + rh + o > Y + H) by = Y + H - rh - o;
+
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gl.UseProgram(CO.prog);
+    for (int i = 0; i < LIFE_N; i++) {
+        float x = bx + i * (rw + gap);
+        rect(x - o, by - o, rw + 2 * o, rh + 2 * o, 0, 0, 0, 0.9f * all, sw, sh);      /* borde */
+        rect(x, by, rw, rh, 0.18f, 0.02f, 0.05f, 0.85f * all, sw, sh);                  /* hueco vacío */
+        /* raya: blanca al cambiar; al perderla se desvanece, al recuperarla pasa de blanco a rojo */
+        float a, w;
+        if (on[i]) { a = t[i] < 0.08f ? t[i] / 0.08f : 1; w = t[i] < 0.08f ? 1 : 1 - (t[i] - 0.08f) / 0.3f; }
+        else { a = 1 - t[i] / 0.35f; w = 1; }
+        if (w < 0) w = 0;
+        if (a <= 0) continue;
+        float fr = life - i;                       /* raya a medias (dificultad fácil: medio punto de daño) */
+        float hh = on[i] ? rh * (fr >= 1 ? 1 : fr < 0.5f ? 0.5f : fr) : rh;
+        hh = (float)(int)(hh + 0.5f);
+        float r = 0.87f + 0.13f * w, g = 0.07f + 0.93f * w, b = 0.12f + 0.88f * w;
+        rect(x, by, rw, hh, r, g, b, a * all, sw, sh);
+    }
+    gl.UseProgram(0);
+    gl.Disable(GL_BLEND);
 }
 
 static void draw_filtered(void) {
@@ -525,6 +551,9 @@ static void draw_filtered(void) {
      * duro pasa a nítido (con zoom la escala ya no es entera y el píxel duro quedaría desigual) */
     int m = mode >= 0 ? mode : !act ? -1 : base_mode == 1 ? 2 : 0;
     if (act && m == 1) m = 2;
+    /* con zoom, el suavizado emborrona (amplía el difuminado del bilineal): se pasa a nítido, que mantiene
+     * los píxeles del juego definidos con el borde justo de un píxel de pantalla */
+    if (act && m == 0 && zr[2] < SRC_W - 1) m = 2;
     if (m < 0 || P[m].broken) return;
     if (!P[m].prog && !build(m)) { P[m].broken = 1; rt_log("filtros: se deja la imagen del juego"); return; }
     int w = (int)LD32(G_DRAW_X_SIZE), h = (int)LD32(G_DRAW_Y_SIZE);
@@ -722,6 +751,5 @@ void X_SDL_GL_SwapWindow(Cpu *c) {
     if (fi != last_frame) { rt_log("pantalla %d%s", fi, (fi == 3 || fi == 22) ? " (partida)" : ""); last_frame = fi; }
     draw_filtered();
     maybe_screenshot();
-    maybe_capture();
     SDL_GL_SwapWindow(w);
 }

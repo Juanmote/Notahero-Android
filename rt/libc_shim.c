@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
+#include <strings.h>
+#include <stdlib.h>
 #include <wchar.h>
 #include <wctype.h>
 #include <time.h>
@@ -202,7 +204,49 @@ static void put_stat(uint64_t b, struct stat *s) {
     ST64(b + 88, s->st_mtim.tv_sec); ST64(b + 96, s->st_mtim.tv_nsec);
     ST64(b + 104, s->st_ctim.tv_sec); ST64(b + 112, s->st_ctim.tv_nsec);
 }
-void X___xstat(Cpu *c) { struct stat s; int r = stat((const char *)A1, &s); if (!r) put_stat(A2, &s); RET((int64_t)r); }
+/* ================= perfiles =================
+ * El juego guarda la partida en .\Bin\Profile.INI. Con el perfil "desbloqueado" (NAH_PROFILE) todo lo que
+ * abre, comprueba o borra ese archivo va a Bin/Desbloqueado/Profile.INI (la partida principal no se toca).
+ * fopen y remove se resuelven a estas funciones en rt_host_sym (rt.c); stat, aquí abajo. */
+int nah_profile_unlocked(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("NAH_PROFILE"); v = e && !strcmp(e, "desbloqueado"); }
+    return v;
+}
+const char *nah_profile_path(const char *path, char *buf, size_t n) {
+    if (!path || !nah_profile_unlocked()) return path;
+    const char *b = path + strlen(path);
+    while (b > path && b[-1] != '/' && b[-1] != '\\') b--;
+    if (strcasecmp(b, "Profile.INI")) return path;
+    int dl = (int)(b - path);
+    snprintf(buf, n, "%.*sDesbloqueado/Profile.INI", dl, path);
+    for (char *q = buf; *q; q++) if (*q == '\\') *q = '/';
+    static int logged;
+    if (!logged) { logged = 1; rt_log("perfil desbloqueado: %s -> %s", path, buf); }
+    return buf;
+}
+FILE *nah_fopen(const char *path, const char *mode) {
+    char buf[1024];
+    const char *p = nah_profile_path(path, buf, sizeof buf);
+    if (p != path && mode && (mode[0] == 'w' || mode[0] == 'a')) {
+        char dir[1024];
+        snprintf(dir, sizeof dir, "%s", p);
+        char *sl = strrchr(dir, '/');
+        if (sl) { *sl = 0; mkdir(dir, 0777); }
+    }
+    return fopen(p, mode);
+}
+int nah_remove(const char *path) {
+    char buf[1024];
+    return remove(nah_profile_path(path, buf, sizeof buf));
+}
+void X___xstat(Cpu *c) {
+    char buf[1024];
+    struct stat s;
+    int r = stat(nah_profile_path((const char *)A1, buf, sizeof buf), &s);
+    if (!r) put_stat(A2, &s);
+    RET((int64_t)r);
+}
 void X___fxstat64(Cpu *c) { struct stat s; int r = fstat((int)A1, &s); if (!r) put_stat(A2, &s); RET((int64_t)r); }
 
 /* ================= hilos / sincronización ================= */

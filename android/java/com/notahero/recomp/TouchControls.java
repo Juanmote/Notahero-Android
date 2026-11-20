@@ -28,8 +28,13 @@ public class TouchControls extends View {
 
     static final String[] ACT = { "shoot", "reload", "slide", "throw", "reset", "menu" };
     static final String[] ACT_KEY = { "BTNSHOOT", "BTNRELOAD", "BTNSLIDE", "BTNSPECIAL", "BTNRESTART", "BTNPAUSE" };
-    /* valores por defecto del juego (mando "X360 Controller"): X, B, A, RB, Back, Start */
-    static final int[] ACT_DEF = { 3, 2, 1, 6, 7, 8 };
+    /* valores por defecto del port (rt/gameplay.c los pone en lugar de los del juego): Y, X, B, A, Back, Start */
+    static final int[] ACT_DEF = { 4, 3, 2, 1, 7, 8 };
+    /* los de serie del juego (mando "X360 Controller"): X, B, A, RB, Back, Start; si el archivo los tiene, el port
+     * los cambia por los suyos al jugar */
+    static final int[] ACT_GAME = { 3, 2, 1, 6, 7, 8 };
+    /* perfil elegido en el launcher: "desbloqueado" usa Bin/Desbloqueado/Profile.INI */
+    static String profile = "";
     /* centro y radio de cada círculo, centro de su etiqueta (coordenadas del boceto) */
     /* grupo derecho en cuadrícula: abajo DISPARAR (izq.) y DESLIZAR (der.); encima RECARGAR (sobre disparar) y LANZAR */
     static final float[][] RING = { { 1720, 1090, 262 }, { 1760, 470, 215 }, { 2275, 1070, 232 }, { 2290, 470, 215 },
@@ -100,7 +105,10 @@ public class TouchControls extends View {
     static int[] mapping(File gameDir) {
         int[] v = ACT_DEF.clone();
         File f = null;
-        for (String n : new String[] { "Bin/Profile.ini", "Bin/Profile.INI", "bin/profile.ini" }) {
+        String[] names = "desbloqueado".equals(profile)
+            ? new String[] { "Bin/Desbloqueado/Profile.INI", "Bin/Desbloqueado/Profile.ini" }
+            : new String[] { "Bin/Profile.ini", "Bin/Profile.INI", "bin/profile.ini" };
+        for (String n : names) {
             File t = new File(gameDir, n);
             if (t.isFile()) { f = t; break; }
         }
@@ -124,7 +132,9 @@ public class TouchControls extends View {
                     for (int i = 0; i < 6; i++) if (k.equals(ACT_KEY[i])) got[i] = val;
                 }
                 r.close();
-                if (setup) for (int i = 0; i < 6; i++) if (got[i] >= 1 && got[i] <= 11) v[i] = got[i];
+                boolean game = setup;
+                for (int i = 0; i < 6; i++) if (got[i] != ACT_GAME[i]) game = false;
+                if (setup && !game) for (int i = 0; i < 6; i++) if (got[i] >= 1 && got[i] <= 11) v[i] = got[i];
             } catch (Exception e) { }
         }
         int[] out = new int[6];

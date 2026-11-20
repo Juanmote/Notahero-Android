@@ -25,7 +25,7 @@ public class NotAHeroActivity extends SDLActivity {
     static native void nativeTouch(int mask);
     /* botones (SDL) de deslizar y recargar para sus vibraciones; -1 = sin vibración extra */
     static native void nativeVibe(int slide, int reload);
-    /* 1 si se está jugando (pantalla de partida), 0 en logos y menús */
+    /* 1 si se está jugando (partida en marcha), 0 en logos, menús, pausa y carga */
     static native int nativeInGame();
 
     static boolean inGame() {
@@ -55,6 +55,7 @@ public class NotAHeroActivity extends SDLActivity {
         File gd = new File(dir != null ? dir : "/sdcard/NotAHero");
         startLogcat(getExternalFilesDir(null), gd);
         super.onCreate(b);
+        TouchControls.profile = extra("profile");
         String vm = extra("vibrate");
         vibrate = !"0".equals(vm);
         /* "1" = completa (también al deslizar y recargar), "2" = solo la que pide el juego */
@@ -203,7 +204,8 @@ public class NotAHeroActivity extends SDLActivity {
         File app = getExternalFilesDir(null);
         return new String[] { dir != null ? dir : "", app != null ? app.getAbsolutePath() : "",
             extra("lang"), extra("scale"), extra("smooth"), extra("filter"), extra("color"), extra("bright"),
-            extra("ff"), extra("dialog"), extra("god"), extra("ammo"), extra("zoom"), extra("hud"), extra("zbtn"), extra("shot") };
+            extra("ff"), extra("dialog"), extra("god"), extra("ammo"), extra("zoom"), extra("hud"), extra("zbtn"), extra("shot"),
+            extra("diff"), extra("profile") };
     }
 
     private String extra(String k) {

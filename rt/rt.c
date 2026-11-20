@@ -56,7 +56,11 @@ static uint64_t data_slot[8]; /* stdin, stdout, stderr, __new_handler */
 
 const char *rt_binary_path = "bin64/Chowdren";
 
+FILE *nah_fopen(const char *path, const char *mode);   /* libc_shim.c: perfiles */
+int nah_remove(const char *path);
 void *rt_host_sym(const char *n) {
+    if (!strcmp(n, "fopen")) return (void *)nah_fopen;
+    if (!strcmp(n, "remove")) return (void *)nah_remove;
 #ifdef __ANDROID__
     static void *h[3]; static int init;
     if (!init) { init = 1; h[0] = dlopen("libGL.so", RTLD_NOW); h[1] = dlopen("libopenal.so", RTLD_NOW); h[2] = dlopen("libSDL2.so", RTLD_NOW); }
