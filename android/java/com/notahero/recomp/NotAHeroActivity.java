@@ -58,6 +58,7 @@ public class NotAHeroActivity extends SDLActivity {
         startLogcat(getExternalFilesDir(null), gd);
         super.onCreate(b);
         Immersive.setup(this);
+        watchScreen();
         TouchControls.profile = extra("profile");
         String vm = extra("vibrate");
         vibrate = !"0".equals(vm);
@@ -101,10 +102,96 @@ public class NotAHeroActivity extends SDLActivity {
         }
     }
 
+    /* Botones C y Z (Retroid Pocket Classic de seis botones, Arc...): SDL los recibe pero no forman parte del
+     * mando estándar, así que el juego no los ve. Se convierten en los gatillos superiores: C = R1, Z = L1. */
+    private static int padKey(int k) {
+        if (k == KeyEvent.KEYCODE_BUTTON_C) return KeyEvent.KEYCODE_BUTTON_R1;
+        if (k == KeyEvent.KEYCODE_BUTTON_Z) return KeyEvent.KEYCODE_BUTTON_L1;
+        return k;
+    }
+    private static boolean loggedCZ;
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (isPadSource(e.getSource()) || KeyEvent.isGamepadButton(e.getKeyCode())) padUsed();
+        int k = padKey(e.getKeyCode());
+        if (k != e.getKeyCode()) {
+            if (!loggedCZ) { loggedCZ = true; NotAHeroApp.trace("botones C/Z detectados (" + KeyEvent.keyCodeToString(e.getKeyCode()) + ")"); }
+            e = new KeyEvent(e.getDownTime(), e.getEventTime(), e.getAction(), k, e.getRepeatCount(), e.getMetaState(),
+                e.getDeviceId(), e.getScanCode(), e.getFlags(), e.getSource());
+        }
         return super.dispatchKeyEvent(e);
+    }
+
+    /* ======== pantalla ========
+     * Las barras del sistema se ocultan (Immersive). Si alguna se queda visible (en la Retroid Pocket Classic la
+     * barra de navegación tapaba la parte de abajo de la imagen), el juego se dibuja solo en la zona libre en vez
+     * de quedar tapado; y en el registro se apunta la geometría para poder revisarla. */
+    private int[] pad = new int[4];
+    private String lastGeo = "";
+
+    private void watchScreen() {
+        if (mLayout == null) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            mLayout.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {
+                public android.view.WindowInsets onApplyWindowInsets(android.view.View v, android.view.WindowInsets ins) {
+                    final android.view.View lv = v;
+                    v.removeCallbacks(fitBars);
+                    v.postDelayed(fitBars, 1200);   /* las barras que salen un momento al deslizar no cuentan */
+                    fitBarsNow(lv, ins, false);
+                    return android.view.WindowInsets.CONSUMED;
+                }
+            });
+        }
+        mLayout.addOnLayoutChangeListener(new android.view.View.OnLayoutChangeListener() {
+            public void onLayoutChange(android.view.View v, int l, int t, int r, int bt, int ol, int ot, int or, int ob) { logGeometry(); }
+        });
+        /* SDL vuelve a poner sus banderas al crear la ventana del juego: se repite el modo inmersivo */
+        mLayout.postDelayed(new Runnable() { public void run() { Immersive.apply(NotAHeroActivity.this); } }, 1500);
+        mLayout.postDelayed(new Runnable() { public void run() { Immersive.apply(NotAHeroActivity.this); logGeometry(); } }, 4000);
+    }
+
+    private final Runnable fitBars = new Runnable() {
+        public void run() {
+            if (mLayout == null || Build.VERSION.SDK_INT < 30) return;
+            android.view.WindowInsets ins = mLayout.getRootWindowInsets();
+            if (ins != null) fitBarsNow(mLayout, ins, true);
+        }
+    };
+
+    /* margen = lo que tapan las barras visibles (y los recortes de pantalla); al ocultarse vuelve a 0 enseguida */
+    private void fitBarsNow(android.view.View v, android.view.WindowInsets ins, boolean settled) {
+        if (Build.VERSION.SDK_INT < 30) return;
+        android.graphics.Insets s = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+        int[] p = { s.left, s.top, s.right, s.bottom };
+        boolean zero = p[0] == 0 && p[1] == 0 && p[2] == 0 && p[3] == 0;
+        if (!settled && !zero) return;
+        if (java.util.Arrays.equals(p, pad)) return;
+        pad = p;
+        v.setPadding(p[0], p[1], p[2], p[3]);
+        NotAHeroApp.trace("pantalla: margen por barras del sistema " + p[0] + "," + p[1] + "," + p[2] + "," + p[3]);
+    }
+
+    private void logGeometry() {
+        try {
+            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(m);
+            android.view.View d = getWindow().getDecorView();
+            int[] at = new int[2];
+            String sv = "-";
+            if (mSurface != null) { mSurface.getLocationOnScreen(at); sv = mSurface.getWidth() + "x" + mSurface.getHeight() + " en " + at[0] + "," + at[1]; }
+            String ins = "-";
+            if (Build.VERSION.SDK_INT >= 30 && d.getRootWindowInsets() != null) {
+                android.view.WindowInsets wi = d.getRootWindowInsets();
+                android.graphics.Insets b = wi.getInsets(android.view.WindowInsets.Type.systemBars());
+                ins = b.left + "," + b.top + "," + b.right + "," + b.bottom
+                    + (wi.isVisible(android.view.WindowInsets.Type.navigationBars()) ? " nav visible" : " nav oculta")
+                    + (wi.isVisible(android.view.WindowInsets.Type.statusBars()) ? ", estado visible" : ", estado oculta");
+            }
+            String g = "pantalla " + m.widthPixels + "x" + m.heightPixels + ", ventana " + d.getWidth() + "x" + d.getHeight()
+                + ", juego " + sv + ", barras " + ins;
+            if (!g.equals(lastGeo)) { lastGeo = g; NotAHeroApp.trace(g); }
+        } catch (Throwable t) { }
     }
 
     @Override

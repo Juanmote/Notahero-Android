@@ -25,6 +25,51 @@
 
 void *rt_host_sym(const char *n);
 
+/* ================= tamaño real del búfer de pantalla =================
+ * SDL da el tamaño de la superficie que le pasó Java; si Android cambia la superficie (al ocultar las barras del
+ * sistema, en consolas como la Retroid Pocket Classic) puede quedarse desfasado un momento o del todo, y el juego
+ * coloca la imagen para un tamaño que no es el real (franja negra y parte de la imagen cortada). Aquí se pregunta
+ * a EGL el tamaño del búfer en el que se está dibujando de verdad; lo usan el juego (SDL_GL_GetDrawableSize,
+ * interceptada) y los filtros. */
+#include <dlfcn.h>
+typedef void *(*egl_cur_disp_t)(void);
+typedef void *(*egl_cur_surf_t)(int);
+typedef unsigned (*egl_query_t)(void *, void *, int, int *);
+void nah_drawable_size(SDL_Window *w, int *pw, int *ph) {
+    static int loaded, lw, lh, lew, leh;
+    static egl_cur_disp_t cd; static egl_cur_surf_t cs; static egl_query_t q;
+    int sw = 0, sh = 0;
+    if (w) SDL_GL_GetDrawableSize(w, &sw, &sh);
+    if (!loaded) {
+        loaded = 1;
+        void *h = dlopen("libEGL.so", RTLD_NOW);
+        if (h) { cd = (egl_cur_disp_t)dlsym(h, "eglGetCurrentDisplay"); cs = (egl_cur_surf_t)dlsym(h, "eglGetCurrentSurface");
+                 q = (egl_query_t)dlsym(h, "eglQuerySurface"); }
+        if (!cd || !cs || !q) { cd = NULL; rt_log("pantalla: sin EGL para el tamaño real del búfer"); }
+    }
+    int ew = 0, eh = 0;
+    if (cd) {
+        void *d = cd(), *s = d ? cs(0x3059 /* EGL_DRAW */) : NULL;
+        if (s && (!q(d, s, 0x3057 /* EGL_WIDTH */, &ew) || !q(d, s, 0x3056 /* EGL_HEIGHT */, &eh))) ew = eh = 0;
+    }
+    if (sw != lw || sh != lh || ew != lew || eh != leh) {
+        rt_log("pantalla: SDL %dx%d, búfer real %dx%d%s", sw, sh, ew, eh,
+               (ew > 0 && eh > 0 && (ew != sw || eh != sh)) ? " -> se usa el real" : "");
+        lw = sw; lh = sh; lew = ew; leh = eh;
+    }
+    if (ew > 0 && eh > 0) { sw = ew; sh = eh; }
+    if (pw) *pw = sw;
+    if (ph) *ph = sh;
+}
+
+/* el juego lo pide en cada fotograma (platform_swap_buffers) y en platform_get_size */
+void X_SDL_GL_GetDrawableSize(Cpu *c) {
+    int w = 0, h = 0;
+    nah_drawable_size((SDL_Window *)c->r[7], &w, &h);
+    if (c->r[6]) *(int *)(uintptr_t)c->r[6] = w;
+    if (c->r[2]) *(int *)(uintptr_t)c->r[2] = h;
+}
+
 /* ---- direcciones del binario ---- */
 #define G_MANAGER_FRAME 0xd7e260ull  /* GameManager manager; +0 = Frame* actual */
 #define FRAME_INDEX     0x18         /* Frame::index (0 = primera pantalla) */
@@ -570,7 +615,7 @@ static void draw_filtered(void) {
     int x = (int)LD32(G_DRAW_X_OFF), y = (int)LD32(G_DRAW_Y_OFF);
     int sw = 0, sh = 0;
     SDL_Window *win = (SDL_Window *)LD64(0xdaf6f0ull);
-    if (win) SDL_GL_GetDrawableSize(win, &sw, &sh);
+    if (win) nah_drawable_size(win, &sw, &sh);
     if (w <= 0 || h <= 0 || sw <= 0 || sh <= 0) return;
 
     GLboolean blend = gl.IsEnabled(GL_BLEND), scis = gl.IsEnabled(GL_SCISSOR_TEST);
@@ -739,7 +784,7 @@ static void maybe_screenshot(void) {
     if (!gl_loaded && !(gl_loaded = load_gl())) return;
     int sw = 0, sh = 0;
     SDL_Window *win = (SDL_Window *)LD64(0xdaf6f0ull);
-    if (win) SDL_GL_GetDrawableSize(win, &sw, &sh);
+    if (win) nah_drawable_size(win, &sw, &sh);
     if (sw <= 0 || sh <= 0) return;
     free(ss_buf);
     ss_buf = malloc((size_t)sw * sh * 4);
