@@ -103,7 +103,9 @@ static int lazy_on(void) {
     if (lazy_state >= 0) return lazy_state;
     gl_syms();
     const char *e = getenv("NAH_LAZYTEX");
-    lazy_state = !(e && !strcmp(e, "0")) && h_bind && h_del && h_gen && h_teximage && h_texparam;
+    /* desactivada de serie desde la v0.21: con ella algunas puertas e interruptores de los niveles dejaban de
+     * funcionar (v0.20). Queda para pruebas con NAH_LAZYTEX=1. */
+    lazy_state = e && !strcmp(e, "1") && h_bind && h_del && h_gen && h_teximage && h_texparam;
     if (lazy_state && !(pend = calloc(PEND_MAX, sizeof *pend))) lazy_state = 0;
     rt_log("texturas: %s", lazy_state ? "se suben al dibujarlas por primera vez" : "se suben al cargar (como el original)");
     return lazy_state;

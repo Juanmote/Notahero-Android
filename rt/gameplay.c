@@ -268,14 +268,13 @@ static uint64_t call_orig(Cpu *c, uint64_t self) {
 uint64_t rt_callback(Cpu *c, uint64_t fn, int n, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3);
 
 /* ---------------- línea final de los créditos del juego (pantalla 16): "- Ported by Juanmote -"
- * Las tarjetas (Creds_358, lista Frames+0x4f38) suben solas; su valor A (+0x50) es el borde de abajo. El contador
- * Frames+0x4e30 (valor +0x58) cuenta las creadas: con 35 ya está la última. La línea nueva va debajo de la
+ * Las tarjetas (Creds_358, lista Frames+0x4f38) suben solas; su valor A (+0x50) es el borde de abajo. La última
+ * tarjeta es la que muestra el fotograma 34 (como en el evento 4050). La línea nueva va debajo de la
  * última tarjeta y sube con ella (la dibuja filters.c encima de la imagen). El evento 4050 vuelve al menú (pantalla
  * 13) cuando la última tarjeta sale por arriba: se retrasa hasta que también haya salido la línea. */
 #define FR_NEXT 0x6048
 #define CR_LIST 0x4f38
-#define CR_COUNT 0x4e30
-#define CR_TOTAL 35.0
+#define CR_LASTFRAME 34
 #define CR_GAP 26.0
 #define CR_H 18.0                 /* alto de la línea (coordenadas del juego): lo usa filters.c */
 static struct { int on, has, held; double y, vy, last_a; } cr;
@@ -291,34 +290,38 @@ int nah_credits_line(float *y) {
 static void credits_update(uint64_t f) {
     int fi = (int)LD32(f + 0x18);
     if (fi != 16) { memset(&cr, 0, sizeof cr); return; }
-    if (!cr.on) { memset(&cr, 0, sizeof cr); cr.on = 1; }
-    uint64_t co = LD64(f + CR_COUNT);
-    double cnt = co ? LDF64(LD64(co + 0x20) + 0x58) : 0;
-    if (cnt < CR_TOTAL) return;
-    /* la tarjeta más baja (la última) */
+    if (!cr.on) { memset(&cr, 0, sizeof cr); cr.on = 1; rt_log("créditos: pantalla de créditos"); }
+    /* la última tarjeta es la que muestra el fotograma 34 (lo mismo que mira el evento 4050) */
     uint64_t base = LD64(f + CR_LIST);
     int n = (int)LD64(f + CR_LIST + 8);
-    double maxa = -1e9;
+    double a_last = 0;
     int found = 0;
-    if (base && n > 1 && n < 200)
+    if (base && n > 1 && n < 400)
         for (int i = 1; i < n; i++) {
             uint64_t o = LD64(base + 16 * (uint64_t)i);
             if (!o || !LD64(o + 0x20)) continue;
-            double a = LDF64(LD64(o + 0x20) + 0x50);
-            if (a > maxa) maxa = a;
+            int fr = (int16_t)LD16(o + 0xa6);
+            if (fr == -1) fr = (int16_t)LD16(o + 0xa4);
+            if (fr != CR_LASTFRAME) continue;
+            a_last = LDF64(LD64(o + 0x20) + 0x50);
             found = 1;
+            break;
         }
     if (found) {
-        if (cr.has) { double d = maxa - cr.last_a; if (d < 0 && d > -20) cr.vy = d; }
-        cr.last_a = maxa;
-        cr.y = maxa + CR_GAP;
-        if (!cr.has) { cr.has = 1; rt_log("créditos: línea final preparada"); }
+        if (cr.has) { double d = a_last - cr.last_a; if (d < 0 && d > -20) cr.vy = d; }
+        cr.last_a = a_last;
+        cr.y = a_last + CR_GAP;
+        if (!cr.has) { cr.has = 1; rt_log("créditos: última tarjeta, línea final preparada"); }
     } else if (cr.has) cr.y += cr.vy < 0 ? cr.vy : -1.0;
     if (!cr.has) return;
     int next = (int)LD32(f + FR_NEXT);
     if (cr.y + CR_H > -2) {
         /* aún se ve (o está por salir): el fin de los créditos por la última tarjeta espera */
-        if (next == 13 && (!found || maxa < 0)) { ST32(f + FR_NEXT, 0xffffffffu); cr.held = 1; }
+        if (next == 13 && (!found || a_last < 0)) {
+            ST32(f + FR_NEXT, 0xffffffffu);
+            if (!cr.held) rt_log("créditos: fin retrasado hasta que salga la línea final");
+            cr.held = 1;
+        }
     } else if (cr.held && next == -1) {
         ST32(f + FR_NEXT, 13);
         cr.held = 0;
