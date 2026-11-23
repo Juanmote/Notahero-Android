@@ -237,17 +237,24 @@ static void log_memory(int fi) {
 /* ---------------- tiempos de carga: las actualizaciones largas (cargas de pantalla y de nivel) se apuntan con lo
  * que se ha leído de disco en ellas (libc_shim.c), para saber si en las consolas lentas cuesta el disco o la CPU */
 extern volatile uint64_t nah_io_open_n, nah_io_open_fail, nah_io_open_us, nah_io_read_bytes, nah_io_read_us, nah_io_read_n;
+extern volatile uint64_t nah_zlib_us, nah_zlib_n, nah_zlib_out, nah_upload_us, nah_upload_n;   /* perf.c */
+void nah_load_prof(int on);
 static uint64_t mono_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000; }
-typedef struct { uint64_t t, on, of, ous, rb, rus, rn; } IoSnap;
+typedef struct { uint64_t t, on, of, ous, rb, rus, rn, zus, zn, zout, uus, un; } IoSnap;
 static void io_snap(IoSnap *s) {
     s->t = mono_us(); s->on = nah_io_open_n; s->of = nah_io_open_fail; s->ous = nah_io_open_us;
     s->rb = nah_io_read_bytes; s->rus = nah_io_read_us; s->rn = nah_io_read_n;
+    s->zus = nah_zlib_us; s->zn = nah_zlib_n; s->zout = nah_zlib_out; s->uus = nah_upload_us; s->un = nah_upload_n;
 }
 static void io_log(const char *what, int fi, const IoSnap *a) {
     IoSnap b; io_snap(&b);
     rt_log("carga: %s (pantalla %d) %.0f ms; archivos abiertos %llu (%llu no existen) en %.0f ms; leídos %.1f MB en %llu lecturas, %.0f ms",
            what, fi, (b.t - a->t) / 1000.0, (unsigned long long)(b.on - a->on), (unsigned long long)(b.of - a->of),
            (b.ous - a->ous) / 1000.0, (b.rb - a->rb) / 1048576.0, (unsigned long long)(b.rn - a->rn), (b.rus - a->rus) / 1000.0);
+    if (b.zn != a->zn || b.un != a->un)
+        rt_log("carga: %s: %llu imágenes descomprimidas (%.1f MB) en %.0f ms; %llu texturas subidas en %.0f ms", what,
+               (unsigned long long)(b.zn - a->zn), (b.zout - a->zout) / 1048576.0, (b.zus - a->zus) / 1000.0,
+               (unsigned long long)(b.un - a->un), (b.uus - a->uus) / 1000.0);
 }
 
 /* ---------------- envoltorio de Frame::update */
@@ -268,10 +275,13 @@ void WR_frame_update(Cpu *c) {
     if (fi != last_fi) {
         last_fi = fi; log_memory(fi);
         /* entrada en la partida (3) o en la del DLC (22): se mide hasta que empieza a jugarse */
+        int was = level_wait;
         level_wait = fi == 3 || fi == 22;
-        if (level_wait) io_snap(&level_start);
+        if (level_wait) { io_snap(&level_start); nah_load_prof(1); }
+        else if (was) nah_load_prof(0);
     }
-    if (level_wait && LD8(self + 0x62b7)) { level_wait = 0; io_log("nivel listo para jugar", fi, &level_start); }
+    if (level_wait && LD8(self + 0x62b7)) { level_wait = 0; io_log("nivel listo para jugar", fi, &level_start); nah_load_prof(0); }
+    { void nah_cz_frame(void); nah_cz_frame(); }
     int n = speed_factor();
     IoSnap up; io_snap(&up);
     uint64_t r = call_orig(c, self);

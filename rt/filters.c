@@ -830,9 +830,11 @@ static void perf_hint_frame_end(void) {
 }
 
 /* SDL_GL_SwapWindow del juego */
+void nah_frame_tick(void);   /* perf.c: fotogramas lentos en partida */
 void X_SDL_GL_SwapWindow(Cpu *c) {
     SDL_Window *w = (SDL_Window *)c->r[7];
     read_options();
+    nah_frame_tick();
     /* registro de los cambios de pantalla (para saber qué índice es cada una) */
     static int last_frame = -2;
     int fi = nah_frame_index();

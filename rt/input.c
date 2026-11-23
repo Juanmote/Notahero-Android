@@ -37,6 +37,22 @@ int nah_action_button(int act); /* gameplay.c: botón SDL de cada acción según
  * visión y captura): el juego no los ve. Se activa al pulsar C o Z por primera vez (y se recuerda en la consola). */
 static volatile int cz_mask, six_mode;
 
+/* El remapeo de botones del juego no mira qué botón está pulsado sino el "último pulsado" del mando elegido
+ * (selected_joy+0x28, botón SDL), que el juego apunta al recibir cada evento de botón. C y Z no generan eventos
+ * (se mandan directamente al juego), así que al pulsarlos se apunta aquí (en el hilo del juego, una vez por
+ * actualización, desde WR_frame_update). Sin esto el remapeo cogía el último botón real para los dos. */
+#define G_SELECTED_JOY 0xdaf580ull
+void nah_cz_frame(void) {
+    static int last;
+    int m = cz_mask;
+    int rise = m & ~last;
+    last = m;
+    if (!rise) return;
+    uint64_t j = LD64(G_SELECTED_JOY);
+    if (!j) return;
+    ST32(j + 0x28, (rise >> SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) & 1 ? SDL_CONTROLLER_BUTTON_RIGHTSHOULDER : SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+}
+
 #ifdef __ANDROID__
 JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeTouch(JNIEnv *env, jclass cls, jint mask) {
     touch_mask = mask;

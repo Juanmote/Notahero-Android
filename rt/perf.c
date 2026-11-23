@@ -1,0 +1,343 @@
+/* Rendimiento: zlib nativo para las imágenes y un perfilador por muestreo.
+ *
+ * 1) Las imágenes de Assets.dat van comprimidas con zlib y el juego las descomprime con stb_image
+ *    (stbi_zlib_decode_buffer), que aquí es código x86 traducido: lento. Se sustituye por el zlib nativo del
+ *    sistema; si por lo que sea falla, se usa el original (mismo resultado que antes).
+ *    Image::upload_texture se envuelve solo para medir lo que tarda (subida de texturas a la GPU con gl4es).
+ *
+ * 2) Perfilador: un temporizador manda una señal al hilo del juego cada milisegundo y se apunta en qué función
+ *    estaba (y desde qué función se llamó). Al terminar una carga de nivel, o al dejar de jugar, se escriben en el
+ *    registro las funciones donde más tiempo se fue. En partida solo se guardan las muestras de los fotogramas
+ *    lentos (más de 20 ms), que son los bajones. Los nombres F_<dirección> son funciones del ejecutable original
+ *    (se buscan con nm en game/bin64/Chowdren). */
+#include "shim.h"
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <zlib.h>
+
+void F_611df0_orig(Cpu *c);
+void F_612720_orig(Cpu *c);
+
+static uint64_t us_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000; }
+
+volatile uint64_t nah_zlib_us, nah_zlib_n, nah_zlib_out, nah_upload_us, nah_upload_n;
+
+/* ---------------- stbi_zlib_decode_buffer(char *out, int olen, const char *in, int ilen) -> bytes o -1 */
+void WR_zlib_decode(Cpu *c) {
+    unsigned char *out = (unsigned char *)(uintptr_t)c->r[7];
+    int olen = (int)c->r[6];
+    const unsigned char *in = (const unsigned char *)(uintptr_t)c->r[2];
+    int ilen = (int)c->r[1];
+    uint64_t t0 = us_now();
+    long res = -1;
+    if (out && in && olen > 0 && ilen > 0) {
+        z_stream z;
+        memset(&z, 0, sizeof z);
+        z.next_in = (Bytef *)in; z.avail_in = (uInt)ilen;
+        z.next_out = out; z.avail_out = (uInt)olen;
+        if (inflateInit(&z) == Z_OK) {
+            int r = inflate(&z, Z_FINISH);
+            if (r == Z_STREAM_END) res = (long)z.total_out;
+            inflateEnd(&z);
+        }
+    }
+    if (res < 0) {
+        static int logged;
+        if (logged++ < 3) rt_log("zlib nativo: no vale para este bloque (%d -> %d bytes), se usa el del juego", ilen, olen);
+        c->r[4] -= 8; ST64(c->r[4], 0);
+        F_611df0_orig(c);
+        res = (long)(int)c->r[0];
+    } else {
+        static int logged;
+        if (!logged++) rt_log("zlib nativo: activo");
+    }
+    nah_zlib_us += us_now() - t0;
+    nah_zlib_n++;
+    if (res > 0) nah_zlib_out += (uint64_t)res;
+    c->r[0] = (uint64_t)(int64_t)(int)res;
+    c->r[4] += 8;
+}
+
+/* ---------------- Image::upload_texture: solo se mide */
+void WR_upload_texture(Cpu *c) {
+    uint64_t t0 = us_now();
+    c->r[4] -= 8; ST64(c->r[4], 0);
+    F_612720_orig(c);
+    nah_upload_us += us_now() - t0;
+    nah_upload_n++;
+    c->r[4] += 8;
+}
+
+/* ---------------- perfilador */
+#ifdef __ANDROID__
+#include <signal.h>
+#include <dlfcn.h>
+#include <ucontext.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+
+#define MAXS 60000
+static uintptr_t s_pc[MAXS], s_lr[MAXS];
+static volatile int s_n, s_on;
+static int s_ready;
+static timer_t s_timer;
+
+static void on_sig(int sig, siginfo_t *si, void *ctx) {
+    (void)sig; (void)si;
+    if (!s_on) return;
+    int n = s_n;
+    if (n >= MAXS) return;
+    ucontext_t *u = (ucontext_t *)ctx;
+#if defined(__aarch64__)
+    s_pc[n] = (uintptr_t)u->uc_mcontext.pc;
+    s_lr[n] = (uintptr_t)u->uc_mcontext.regs[30];
+#else
+    s_pc[n] = 0; s_lr[n] = 0; (void)u;
+#endif
+    s_n = n + 1;
+}
+
+/* se llama desde el hilo del juego (la señal va solo a ese hilo) */
+static int prof_setup(void) {
+    if (s_ready) return s_ready > 0;
+    s_ready = -1;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = on_sig;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGPROF, &sa, NULL) != 0) { rt_log("perfilador: sin señal"); return 0; }
+    struct sigevent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.sigev_notify = SIGEV_THREAD_ID;
+    ev.sigev_signo = SIGPROF;
+#ifdef sigev_notify_thread_id
+    ev.sigev_notify_thread_id = (pid_t)syscall(SYS_gettid);
+#else
+    ev._sigev_un._tid = (pid_t)syscall(SYS_gettid);
+#endif
+    if (timer_create(CLOCK_MONOTONIC, &ev, &s_timer) != 0) { rt_log("perfilador: sin temporizador"); return 0; }
+    s_ready = 1;
+    rt_log("perfilador: listo (1 muestra por ms en el hilo del juego)");
+    return 1;
+}
+static void arm(int on) {
+    struct itimerspec it;
+    memset(&it, 0, sizeof it);
+    if (on) { it.it_interval.tv_nsec = 1000000; it.it_value.tv_nsec = 1000000; }
+    timer_settime(s_timer, 0, &it, NULL);
+}
+
+void nah_prof_start(void) {
+    if (!prof_setup()) return;
+    s_n = 0;
+    s_on = 1;
+    arm(1);
+}
+void nah_prof_stop(void) {
+    if (s_ready <= 0) return;
+    arm(0);
+    s_on = 0;
+}
+int nah_prof_count(void) { return s_n; }
+void nah_prof_rewind(int n) { if (n >= 0 && n <= s_n) s_n = n; }   /* descarta las muestras desde n */
+
+/* ---- símbolos: tabla ordenada de las funciones de libmain (sacada de su .dynsym una vez) y rangos de las
+ * demás librerías. dladdr de bionic recorre todos los símbolos en cada llamada: con decenas de miles de
+ * funciones traducidas sería lentísimo. */
+#include <link.h>
+#include <elf.h>
+typedef struct { uintptr_t a; const char *n; } Sym;
+static Sym *syms; static int nsyms;
+static uintptr_t main_lo, main_hi;
+typedef struct { uintptr_t lo, hi; char name[32]; } Lib;
+static Lib libs_r[64]; static int nlibs;
+
+static int sym_cmp(const void *x, const void *y) {
+    uintptr_t a = ((const Sym *)x)->a, b = ((const Sym *)y)->a;
+    return a < b ? -1 : a > b;
+}
+static int phdr_cb(struct dl_phdr_info *in, size_t sz, void *data) {
+    (void)sz; (void)data;
+    const char *nm = in->dlpi_name ? strrchr(in->dlpi_name, '/') : NULL;
+    nm = nm ? nm + 1 : (in->dlpi_name ? in->dlpi_name : "");
+    uintptr_t lo = ~(uintptr_t)0, hi = 0;
+    const ElfW(Dyn) *dyn = NULL;
+    for (int i = 0; i < in->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &in->dlpi_phdr[i];
+        if (ph->p_type == PT_LOAD) {
+            uintptr_t a = in->dlpi_addr + ph->p_vaddr;
+            if (a < lo) lo = a;
+            if (a + ph->p_memsz > hi) hi = a + ph->p_memsz;
+        } else if (ph->p_type == PT_DYNAMIC) dyn = (const ElfW(Dyn) *)(in->dlpi_addr + ph->p_vaddr);
+    }
+    if (hi == 0) return 0;
+    if (nlibs < 64) { libs_r[nlibs].lo = lo; libs_r[nlibs].hi = hi; snprintf(libs_r[nlibs].name, 32, "%s", *nm ? nm : "?"); nlibs++; }
+    if (!strstr(nm, "libmain") || !dyn) return 0;
+    main_lo = lo; main_hi = hi;
+    const ElfW(Sym) *st = NULL; const char *str = NULL; const uint32_t *gh = NULL, *hh = NULL;
+    for (const ElfW(Dyn) *d = dyn; d->d_tag != DT_NULL; d++) {
+        uintptr_t v = d->d_un.d_ptr;
+        if (v < in->dlpi_addr) v += in->dlpi_addr;   /* algunas versiones dejan direcciones relativas */
+        if (d->d_tag == DT_SYMTAB) st = (const ElfW(Sym) *)v;
+        else if (d->d_tag == DT_STRTAB) str = (const char *)v;
+        else if (d->d_tag == DT_GNU_HASH) gh = (const uint32_t *)v;
+        else if (d->d_tag == DT_HASH) hh = (const uint32_t *)v;
+    }
+    if (!st || !str) return 0;
+    uint32_t count = 0;
+    if (hh) count = hh[1];
+    else if (gh) {
+        uint32_t nb = gh[0], so = gh[1], bw = gh[2];
+        const uint32_t *buckets = gh + 4 + bw * (sizeof(ElfW(Addr)) / 4);
+        const uint32_t *chain = buckets + nb;
+        uint32_t mx = 0;
+        for (uint32_t b = 0; b < nb; b++) if (buckets[b] > mx) mx = buckets[b];
+        if (mx >= so) { while (!(chain[mx - so] & 1)) mx++; count = mx + 1; } else count = so;
+    }
+    if (!count) return 0;
+    syms = malloc(sizeof(Sym) * count);
+    for (uint32_t i = 0; i < count; i++) {
+        if (ELF64_ST_TYPE(st[i].st_info) != STT_FUNC || !st[i].st_value) continue;
+        syms[nsyms].a = in->dlpi_addr + st[i].st_value;
+        syms[nsyms].n = str + st[i].st_name;
+        nsyms++;
+    }
+    qsort(syms, nsyms, sizeof(Sym), sym_cmp);
+    return 0;
+}
+static void load_syms(void) {
+    static int done;
+    if (done) return;
+    done = 1;
+    dl_iterate_phdr(phdr_cb, NULL);
+    rt_log("perfilador: %d funciones en libmain, %d librerías", nsyms, nlibs);
+}
+/* nombre corto de una dirección: función de libmain, o nombre de la librería */
+static void sym_of(uintptr_t a, char *out, size_t n, int *in_main) {
+    *in_main = 0;
+    if (a >= main_lo && a < main_hi && nsyms) {
+        int lo = 0, hi = nsyms - 1, f = -1;
+        while (lo <= hi) { int m = (lo + hi) / 2; if (syms[m].a <= a) { f = m; lo = m + 1; } else hi = m - 1; }
+        *in_main = 1;
+        if (f >= 0) snprintf(out, n, "%s", syms[f].n); else snprintf(out, n, "libmain?");
+        return;
+    }
+    for (int i = 0; i < nlibs; i++) if (a >= libs_r[i].lo && a < libs_r[i].hi) { snprintf(out, n, "%s", libs_r[i].name); return; }
+    snprintf(out, n, "?");
+}
+
+typedef struct { char name[64]; int n; } Ent;
+/* tabla hash sencilla para agrupar por nombre */
+#define HSZ 4096
+static int ent_add(Ent *e, int *idx, int ne, int max, const char *name) {
+    unsigned h = 5381;
+    for (const char *p = name; *p; p++) h = h * 33 + (unsigned char)*p;
+    for (unsigned k = 0; k < HSZ; k++) {
+        unsigned s = (h + k) & (HSZ - 1);
+        if (idx[s] < 0) {
+            if (ne >= max) return ne;
+            idx[s] = ne; snprintf(e[ne].name, sizeof e[ne].name, "%s", name); e[ne].n = 1;
+            return ne + 1;
+        }
+        if (!strcmp(e[idx[s]].name, name)) { e[idx[s]].n++; return ne; }
+    }
+    return ne;
+}
+static int ent_cmp(const void *a, const void *b) { return ((const Ent *)b)->n - ((const Ent *)a)->n; }
+
+/* escribe en el registro las funciones con más muestras */
+void nah_prof_report(const char *what) {
+    int n = s_n;
+    if (n <= 0) { rt_log("perfil (%s): sin muestras", what); return; }
+    load_syms();
+    enum { MAXE = 3000 };
+    Ent *self = calloc(MAXE, sizeof(Ent)), *game = calloc(MAXE, sizeof(Ent)), *libs = calloc(64, sizeof(Ent));
+    int *i1 = malloc(sizeof(int) * HSZ), *i2 = malloc(sizeof(int) * HSZ), *i3 = malloc(sizeof(int) * HSZ);
+    memset(i1, 0xff, sizeof(int) * HSZ); memset(i2, 0xff, sizeof(int) * HSZ); memset(i3, 0xff, sizeof(int) * HSZ);
+    int ns = 0, ng = 0, nl = 0;
+    for (int i = 0; i < n; i++) {
+        char a[64], b[64]; int ma, mb;
+        sym_of(s_pc[i], a, sizeof a, &ma);
+        ns = ent_add(self, i1, ns, MAXE, a);
+        /* función del juego responsable: la propia si está en libmain, si no la que llamó (lr) */
+        if (ma) ng = ent_add(game, i2, ng, MAXE, a);
+        else { sym_of(s_lr[i], b, sizeof b, &mb); ng = ent_add(game, i2, ng, MAXE, mb ? b : a); }
+        nl = ent_add(libs, i3, nl, 64, ma ? "juego" : a);
+    }
+    qsort(self, ns, sizeof(Ent), ent_cmp);
+    qsort(game, ng, sizeof(Ent), ent_cmp);
+    qsort(libs, nl, sizeof(Ent), ent_cmp);
+    char line[1400]; int o;
+    o = snprintf(line, sizeof line, "perfil (%s): %d muestras (~%d ms); por librería:", what, n, n);
+    for (int i = 0; i < nl && i < 8; i++) o += snprintf(line + o, sizeof line - o, " %s %.0f%%", libs[i].name, 100.0 * libs[i].n / n);
+    rt_log("%s", line);
+    o = snprintf(line, sizeof line, "perfil (%s) funciones:", what);
+    for (int i = 0; i < ns && i < 20 && o < (int)sizeof line - 100; i++) o += snprintf(line + o, sizeof line - o, " %s %.1f%%,", self[i].name, 100.0 * self[i].n / n);
+    rt_log("%s", line);
+    o = snprintf(line, sizeof line, "perfil (%s) del juego:", what);
+    for (int i = 0; i < ng && i < 20 && o < (int)sizeof line - 100; i++) o += snprintf(line + o, sizeof line - o, " %s %.1f%%,", game[i].name, 100.0 * game[i].n / n);
+    rt_log("%s", line);
+    free(self); free(game); free(libs); free(i1); free(i2); free(i3);
+}
+#else
+void nah_prof_start(void) { }
+void nah_prof_stop(void) { }
+int nah_prof_count(void) { return 0; }
+void nah_prof_rewind(int n) { (void)n; }
+void nah_prof_report(const char *what) { (void)what; }
+#endif
+
+/* ---------------- fotogramas en partida (lo llama filters.c en cada SwapWindow)
+ * Se cuentan los fotogramas lentos y solo se guardan las muestras del perfilador de esos fotogramas. */
+int nah_playing(void);
+static int fr_on, fr_mark;
+static uint64_t fr_last, fr_n, fr_slow20, fr_slow33, fr_worst, fr_t0;
+static uint64_t fr_z0, fr_u0, fr_zs, fr_us;   /* zlib y texturas: al empezar el fotograma y suma en los lentos */
+static int prof_busy;   /* el perfilador lo está usando la carga del nivel */
+void nah_frame_tick(void) {
+    uint64_t t = us_now();
+    int p = nah_playing();
+    if (p && !fr_on && !prof_busy) {
+        fr_on = 1; fr_n = fr_slow20 = fr_slow33 = fr_worst = 0; fr_zs = fr_us = 0; fr_t0 = t; fr_last = t;
+        fr_z0 = nah_zlib_us; fr_u0 = nah_upload_us;
+        nah_prof_start(); fr_mark = 0;
+        return;
+    }
+    if (!fr_on) return;
+    if (!p) {
+        nah_prof_stop();
+        rt_log("partida: %llu fotogramas en %.1f s (%.1f fps de media); lentos: %llu de más de 20 ms, %llu de más de 33 ms, el peor %.0f ms; "
+               "en los lentos, imágenes %.0f ms, texturas %.0f ms",
+               (unsigned long long)fr_n, (t - fr_t0) / 1e6, fr_n ? fr_n / ((t - fr_t0) / 1e6) : 0.0,
+               (unsigned long long)fr_slow20, (unsigned long long)fr_slow33, fr_worst / 1000.0, fr_zs / 1000.0, fr_us / 1000.0);
+        if (fr_slow20) nah_prof_report("fotogramas lentos");
+        fr_on = 0;
+        return;
+    }
+    uint64_t d = t - fr_last;
+    fr_last = t;
+    fr_n++;
+    if (d > fr_worst) fr_worst = d;
+    if (d > 20000) {
+        fr_slow20++;
+        if (d > 33000) fr_slow33++;
+        fr_zs += nah_zlib_us - fr_z0; fr_us += nah_upload_us - fr_u0;
+        fr_mark = nah_prof_count();          /* se guardan las muestras de este fotograma */
+    } else nah_prof_rewind(fr_mark);         /* fotograma normal: se descartan */
+    fr_z0 = nah_zlib_us; fr_u0 = nah_upload_us;
+}
+
+/* carga del nivel (gameplay.c): perfil desde que se entra en la pantalla de partida hasta que se puede jugar */
+void nah_load_prof(int on) {
+    if (on) {
+        if (fr_on) { nah_prof_stop(); fr_on = 0; }
+        prof_busy = 1;
+        nah_prof_start();
+    } else if (prof_busy) {
+        nah_prof_stop();
+        nah_prof_report("carga del nivel");
+        prof_busy = 0;
+    }
+}

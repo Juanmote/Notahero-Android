@@ -1,6 +1,6 @@
 CC=clang
 CFLAGS=-O1 -fno-strict-aliasing -w -g0 -I/usr/include/SDL2
-SRCS=$(wildcard gen/funcs_*.c) gen/table.c gen/imports.c gen/relocs.c rt/rt.c rt/libc_shim.c rt/overrides.c rt/input.c rt/filters.c rt/gameplay.c rt/zoom.c rt/main.c
+SRCS=$(wildcard gen/funcs_*.c) gen/table.c gen/imports.c gen/relocs.c rt/rt.c rt/libc_shim.c rt/overrides.c rt/input.c rt/filters.c rt/gameplay.c rt/zoom.c rt/perf.c rt/main.c
 OBJS=$(patsubst %.c,build/%.o,$(SRCS))
 build/%.o: %.c
 	@mkdir -p $(dir $@)

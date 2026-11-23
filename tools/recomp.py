@@ -626,6 +626,8 @@ OVERRIDES = {
 WRAPS = {
     0x635490: 'WR_frame_update',         # Frame::update -> avance rápido, diálogos rápidos y trucos
     0x67d4e0: 'WR_player_hit',           # Frames::event_func_301: aplica el daño de las balas al jugador (invulnerable)
+    0x611df0: 'WR_zlib_decode',          # stbi_zlib_decode_buffer: imágenes de Assets.dat -> zlib nativo (rt/perf.c)
+    0x612720: 'WR_upload_texture',       # Image::upload_texture: solo se mide el tiempo (rt/perf.c)
 }
 
 def gen_function(entry):
