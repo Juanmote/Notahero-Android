@@ -209,10 +209,45 @@ static void port_default_controls(uint64_t frame) {
     rt_log("controles: los de serie del juego cambiados por los del port (Y disparo, B deslizar, X recargar, A lanzar)");
 }
 
+/* Botón SDL asignado ahora mismo a una acción (0 disparo, 1 deslizar, 2 recargar, 3 lanzar, 4 cámara lenta,
+ * 5 reiniciar, 6 pausa), leído del objeto de mando del juego: así la vibración sigue al botón aunque se cambie
+ * en las opciones del juego. -1 si no se sabe (aún no hay pantalla, o valor raro). */
+int nah_action_button(int act) {
+    static const int sdl_of[11] = { -1, SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X,
+        SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
+        SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK };
+    if (act < 0 || act > 6) return -1;
+    uint64_t f = LD64(G_MANAGER);
+    if (!f) return -1;
+    uint64_t o = LD64(f + CTRL_LIST);
+    if (!o) return -1;
+    uint64_t a = LD64(o + 0x20);
+    if (!a) return -1;
+    double v = LDF64(a + ctl_off[act]);
+    int n = (int)v;
+    return (v == n && n >= 1 && n <= 10) ? sdl_of[n] : -1;
+}
+
 /* memoria en uso (para valorar el rebobinado): se apunta en cada cambio de pantalla */
 static void log_memory(int fi) {
     struct mallinfo mi = mallinfo();
     rt_log("memoria: pantalla %d, %.1f MB en uso", fi, mi.uordblks / 1048576.0);
+}
+
+/* ---------------- tiempos de carga: las actualizaciones largas (cargas de pantalla y de nivel) se apuntan con lo
+ * que se ha leído de disco en ellas (libc_shim.c), para saber si en las consolas lentas cuesta el disco o la CPU */
+extern volatile uint64_t nah_io_open_n, nah_io_open_fail, nah_io_open_us, nah_io_read_bytes, nah_io_read_us, nah_io_read_n;
+static uint64_t mono_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000; }
+typedef struct { uint64_t t, on, of, ous, rb, rus, rn; } IoSnap;
+static void io_snap(IoSnap *s) {
+    s->t = mono_us(); s->on = nah_io_open_n; s->of = nah_io_open_fail; s->ous = nah_io_open_us;
+    s->rb = nah_io_read_bytes; s->rus = nah_io_read_us; s->rn = nah_io_read_n;
+}
+static void io_log(const char *what, int fi, const IoSnap *a) {
+    IoSnap b; io_snap(&b);
+    rt_log("carga: %s (pantalla %d) %.0f ms; archivos abiertos %llu (%llu no existen) en %.0f ms; leídos %.1f MB en %llu lecturas, %.0f ms",
+           what, fi, (b.t - a->t) / 1000.0, (unsigned long long)(b.on - a->on), (unsigned long long)(b.of - a->of),
+           (b.ous - a->ous) / 1000.0, (b.rb - a->rb) / 1048576.0, (unsigned long long)(b.rn - a->rn), (b.rus - a->rus) / 1000.0);
 }
 
 /* ---------------- envoltorio de Frame::update */
@@ -227,10 +262,20 @@ void WR_frame_update(Cpu *c) {
     uint64_t self = c->r[7];
     read_options();
     static int last_fi = -2;
+    static IoSnap level_start;
+    static int level_wait;
     int fi = (int)LD32(self + 0x18);
-    if (fi != last_fi) { last_fi = fi; log_memory(fi); }
+    if (fi != last_fi) {
+        last_fi = fi; log_memory(fi);
+        /* entrada en la partida (3) o en la del DLC (22): se mide hasta que empieza a jugarse */
+        level_wait = fi == 3 || fi == 22;
+        if (level_wait) io_snap(&level_start);
+    }
+    if (level_wait && LD8(self + 0x62b7)) { level_wait = 0; io_log("nivel listo para jugar", fi, &level_start); }
     int n = speed_factor();
+    IoSnap up; io_snap(&up);
     uint64_t r = call_orig(c, self);
+    if (mono_us() - up.t > 150000) io_log("actualización larga", (int)LD32(self + 0x18), &up);
     apply_cheats(self);
     port_default_controls(self);
     for (int k = 1; k < n && (r & 0xff); k++) {

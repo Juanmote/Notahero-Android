@@ -225,6 +225,12 @@ const char *nah_profile_path(const char *path, char *buf, size_t n) {
     if (!logged) { logged = 1; rt_log("perfil desbloqueado: %s -> %s", path, buf); }
     return buf;
 }
+/* ---- estadísticas de lectura de archivos (para ver qué cuesta en las cargas de nivel; gameplay.c las apunta)
+ * y búfer de lectura grande: el de bionic es de unos pocos KB, y en /storage/emulated/0 cada relleno del búfer es
+ * una llamada al sistema que pasa por la capa de almacenamiento de Android (lenta en consolas menos potentes). */
+#define READ_BUF (64 * 1024)
+static inline uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000; }
+volatile uint64_t nah_io_open_n, nah_io_open_fail, nah_io_open_us, nah_io_read_bytes, nah_io_read_us, nah_io_read_n;
 FILE *nah_fopen(const char *path, const char *mode) {
     char buf[1024];
     const char *p = nah_profile_path(path, buf, sizeof buf);
@@ -234,7 +240,21 @@ FILE *nah_fopen(const char *path, const char *mode) {
         char *sl = strrchr(dir, '/');
         if (sl) { *sl = 0; mkdir(dir, 0777); }
     }
-    return fopen(p, mode);
+    uint64_t t0 = now_us();
+    FILE *f = fopen(p, mode);
+    nah_io_open_us += now_us() - t0;
+    nah_io_open_n++;
+    if (!f) nah_io_open_fail++;
+    else if (mode && mode[0] == 'r' && !strchr(mode, '+')) setvbuf(f, NULL, _IOFBF, READ_BUF);
+    return f;
+}
+size_t nah_fread(void *ptr, size_t sz, size_t n, FILE *f) {
+    uint64_t t0 = now_us();
+    size_t r = fread(ptr, sz, n, f);
+    nah_io_read_us += now_us() - t0;
+    nah_io_read_bytes += (uint64_t)r * sz;
+    nah_io_read_n++;
+    return r;
 }
 int nah_remove(const char *path) {
     char buf[1024];

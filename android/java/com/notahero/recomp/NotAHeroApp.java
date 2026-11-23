@@ -16,7 +16,10 @@ public class NotAHeroApp extends Application {
     private static File[] dirs = new File[0];
     private static volatile long lastPong;
 
+    static volatile boolean nativeReady;
+
     public static synchronized void trace(String msg) {
+        if (nativeReady) try { NotAHeroActivity.nativeLog(msg); } catch (Throwable t) { }
         String line = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(new Date()) + "  " + msg + "\n";
         for (File d : dirs) {
             try {

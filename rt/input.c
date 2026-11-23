@@ -30,9 +30,23 @@ int nah_ff_enabled(void); /* gameplay.c: los gatillos son del avance rápido */
 int nah_zoom_hides_axis(int a); /* zoom.c: stick derecho y gatillos son del zoom */
 int nah_zoom_hides_button(int b);
 
+int nah_action_button(int act); /* gameplay.c: botón SDL de cada acción según el juego */
+
+/* Consolas de seis botones (Retroid Pocket Classic, Arc...): C y Z llegan desde Java como RB y LB del juego
+ * (cz_mask, máscara de botones SDL) y los gatillos físicos L1/R1/L2/R2 quedan solo para el port (zoom, zoom de
+ * visión y captura): el juego no los ve. Se activa al pulsar C o Z por primera vez (y se recuerda en la consola). */
+static volatile int cz_mask, six_mode;
+
 #ifdef __ANDROID__
 JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeTouch(JNIEnv *env, jclass cls, jint mask) {
     touch_mask = mask;
+}
+JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeCZ(JNIEnv *env, jclass cls, jint mask) {
+    cz_mask = mask;
+}
+JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeSixButtons(JNIEnv *env, jclass cls, jint on) {
+    if (on && !six_mode) rt_log("mando de seis botones: C y Z para el juego (RB y LB); L1, R1, L2 y R2 solo para zoom y captura");
+    six_mode = on != 0;
 }
 JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeVibe(JNIEnv *env, jclass cls, jint slide, jint reload) {
     vib_slide = slide;
@@ -68,18 +82,24 @@ void X_SDL_InitSubSystem(Cpu *c) {
 void X_SDL_GameControllerGetButton(Cpu *c) {
     int b = (int)A1;
     int v = 0;
-    if (nah_zoom_hides_button(b)) { RET(0); return; }
-    if (b >= 0 && b < 32 && (touch_mask >> b) & 1) v = 1;
-    if (!v) {
+    int shoulder = b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER;
+    if (b >= 0 && b < 32 && ((touch_mask | cz_mask) >> b) & 1) v = 1;   /* táctiles y C/Z: siempre llegan */
+    else if (six_mode && shoulder) v = 0;                                /* L1/R1 físicos: solo del port */
+    else if (nah_zoom_hides_button(b)) v = 0;
+    else {
         if (A0) v = SDL_GameControllerGetButton((SDL_GameController *)A0, (SDL_GameControllerButton)b);
         if (!v) FOR_PADS(gc) if (SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)b)) { v = 1; break; }
     }
-    /* al empezar a pulsar deslizar: vibración larga; recargar: una breve */
+    /* al empezar a pulsar deslizar: vibración larga; recargar: una breve. El botón de cada acción se lee del
+     * juego en cada pulsación (sigue a los cambios en las opciones); si no se sabe, el del Profile.ini. */
     static unsigned char last[32];
     if (b >= 0 && b < 32) {
-        if (v && !last[b] && nah_playing()) {
-            if (b == vib_slide) rumble(0.55f, 420);
-            else if (b == vib_reload) rumble(0.35f, 45);
+        if (v && !last[b] && (vib_slide >= 0 || vib_reload >= 0) && nah_playing()) {
+            int s = nah_action_button(1), r = nah_action_button(2);
+            if (s < 0) s = vib_slide;
+            if (r < 0) r = vib_reload;
+            if (b == s) rumble(0.55f, 420);
+            else if (b == r) rumble(0.35f, 45);
         }
         last[b] = (unsigned char)v;
     }
@@ -89,7 +109,7 @@ void X_SDL_GameControllerGetButton(Cpu *c) {
 void X_SDL_GameControllerGetAxis(Cpu *c) {
     int a = (int)A1;
     /* con el avance rápido activado, RT es el botón de avance: el juego no ve los gatillos */
-    if ((a == SDL_CONTROLLER_AXIS_TRIGGERLEFT || a == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) && nah_ff_enabled()) { RET(0); return; }
+    if ((a == SDL_CONTROLLER_AXIS_TRIGGERLEFT || a == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) && (nah_ff_enabled() || six_mode)) { RET(0); return; }
     if (nah_zoom_hides_axis(a)) { RET(0); return; }
     int best = A0 ? SDL_GameControllerGetAxis((SDL_GameController *)A0, (SDL_GameControllerAxis)a) : 0;
     FOR_PADS(gc) {

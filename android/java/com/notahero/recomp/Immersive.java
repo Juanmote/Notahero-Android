@@ -27,7 +27,23 @@ final class Immersive {
         w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         w.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
         if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+        clearBarBackgrounds(w);
         apply(a);
+    }
+
+    /* La ventana pinta su propio fondo de la barra de navegación (negro por defecto) encima de su contenido.
+     * Con el juego, que se dibuja en un SurfaceView (detrás de la ventana), ese fondo tapa la parte de abajo de
+     * la imagen aunque la barra esté oculta: en la Retroid Pocket Classic quedaba una franja negra. Se hacen
+     * transparentes los fondos de las barras y se quita el contraste forzado. */
+    static void clearBarBackgrounds(Window w) {
+        try {
+            w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION | WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.setNavigationBarColor(0);
+            w.setStatusBarColor(0);
+            if (Build.VERSION.SDK_INT >= 28) w.setNavigationBarDividerColor(0);
+            if (Build.VERSION.SDK_INT >= 29) { w.setNavigationBarContrastEnforced(false); w.setStatusBarContrastEnforced(false); }
+        } catch (Throwable t) { }
     }
 
     /* también al recuperar el foco (al volver de otra aplicación o tras ver las barras) */
@@ -35,6 +51,7 @@ final class Immersive {
     static void apply(Activity a) {
         Window w = a.getWindow();
         View d = w.getDecorView();
+        clearBarBackgrounds(w);
         d.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);

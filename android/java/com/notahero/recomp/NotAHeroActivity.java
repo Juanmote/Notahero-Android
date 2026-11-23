@@ -27,6 +27,14 @@ public class NotAHeroActivity extends SDLActivity {
     static native void nativeVibe(int slide, int reload);
     /* 1 si se está jugando (partida en marcha), 0 en logos, menús, pausa y carga */
     static native int nativeInGame();
+    /* C y Z de las consolas de seis botones -> RB/LB del juego (máscara de botones SDL) */
+    static native void nativeCZ(int mask);
+    /* 1 = consola de seis botones: L1/R1/L2/R2 físicos solo para el port */
+    static native void nativeSixButtons(int on);
+    /* 1 al suspender / salir de la app (pausa el sonido), 0 al volver */
+    static native void nativeSuspend(int on);
+    /* línea al registro del juego (notahero_log.txt) */
+    static native void nativeLog(String s);
 
     static boolean inGame() {
         try { return nativeInGame() != 0; } catch (Throwable t) { return true; }
@@ -57,6 +65,7 @@ public class NotAHeroActivity extends SDLActivity {
         File gd = new File(dir != null ? dir : "/sdcard/NotAHero");
         startLogcat(getExternalFilesDir(null), gd);
         super.onCreate(b);
+        NotAHeroApp.nativeReady = true;   /* libmain ya cargada: las trazas van también a notahero_log.txt */
         Immersive.setup(this);
         watchScreen();
         TouchControls.profile = extra("profile");
@@ -80,6 +89,7 @@ public class NotAHeroActivity extends SDLActivity {
             if (touchMode.equals("auto") && hasGamepad()) touch.setShown(false);
             NotAHeroApp.trace("controles táctiles: " + touchMode + (touch.isShown2() ? " (visibles)" : " (ocultos, hay mando)"));
         }
+        try { if (getSharedPreferences("consola", MODE_PRIVATE).getBoolean("seis_botones", false)) { six = true; nativeSixButtons(1); } } catch (Throwable t) { }
         NotAHeroApp.trace("SDL iniciado");
     }
 
@@ -102,25 +112,53 @@ public class NotAHeroActivity extends SDLActivity {
         }
     }
 
-    /* Botones C y Z (Retroid Pocket Classic de seis botones, Arc...): SDL los recibe pero no forman parte del
-     * mando estándar, así que el juego no los ve. Se convierten en los gatillos superiores: C = R1, Z = L1. */
-    private static int padKey(int k) {
-        if (k == KeyEvent.KEYCODE_BUTTON_C) return KeyEvent.KEYCODE_BUTTON_R1;
-        if (k == KeyEvent.KEYCODE_BUTTON_Z) return KeyEvent.KEYCODE_BUTTON_L1;
-        return k;
-    }
-    private static boolean loggedCZ;
+    /* Botones C y Z (Retroid Pocket Classic de seis botones, Arc...): no forman parte del mando estándar de SDL,
+     * así que el juego no los ve. Se le pasan directamente como RB (C) y LB (Z), sin que SDL los reciba, y la
+     * consola pasa a "seis botones": los gatillos físicos L1/R1/L2/R2 quedan solo para el zoom, el zoom de visión y
+     * la captura (el juego ya no los ve). Se recuerda para las siguientes partidas. */
+    private static final int SDL_LB = 9, SDL_RB = 10;
+    private int czMask;
+    private boolean six;
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (isPadSource(e.getSource()) || KeyEvent.isGamepadButton(e.getKeyCode())) padUsed();
-        int k = padKey(e.getKeyCode());
-        if (k != e.getKeyCode()) {
-            if (!loggedCZ) { loggedCZ = true; NotAHeroApp.trace("botones C/Z detectados (" + KeyEvent.keyCodeToString(e.getKeyCode()) + ")"); }
-            e = new KeyEvent(e.getDownTime(), e.getEventTime(), e.getAction(), k, e.getRepeatCount(), e.getMetaState(),
-                e.getDeviceId(), e.getScanCode(), e.getFlags(), e.getSource());
+        int k = e.getKeyCode();
+        if (k == KeyEvent.KEYCODE_BUTTON_C || k == KeyEvent.KEYCODE_BUTTON_Z) {
+            int bit = 1 << (k == KeyEvent.KEYCODE_BUTTON_C ? SDL_RB : SDL_LB);
+            if (e.getAction() == KeyEvent.ACTION_DOWN) czMask |= bit;
+            else if (e.getAction() == KeyEvent.ACTION_UP) czMask &= ~bit;
+            try {
+                nativeCZ(czMask);
+                if (!six) {
+                    six = true;
+                    nativeSixButtons(1);
+                    getSharedPreferences("consola", MODE_PRIVATE).edit().putBoolean("seis_botones", true).apply();
+                    NotAHeroApp.trace("botones C/Z detectados (" + KeyEvent.keyCodeToString(k) + "): modo seis botones");
+                }
+            } catch (Throwable t) { }
+            return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    /* ======== suspensión: el sonido (OpenAL) no se paraba solo ======== */
+    @Override
+    protected void onPause() {
+        NotAHeroApp.trace("juego en pausa (suspensión o cambio de app)");
+        try { nativeSuspend(1); } catch (Throwable t) { }
+        try { stopAll(); } catch (Throwable t) { }
+        czMask = 0;
+        try { nativeCZ(0); } catch (Throwable t) { }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        NotAHeroApp.trace("juego reanudado");
+        try { nativeSuspend(0); } catch (Throwable t) { }
+        Immersive.apply(this);
     }
 
     /* ======== pantalla ========
@@ -149,6 +187,7 @@ public class NotAHeroActivity extends SDLActivity {
         /* SDL vuelve a poner sus banderas al crear la ventana del juego: se repite el modo inmersivo */
         mLayout.postDelayed(new Runnable() { public void run() { Immersive.apply(NotAHeroActivity.this); } }, 1500);
         mLayout.postDelayed(new Runnable() { public void run() { Immersive.apply(NotAHeroActivity.this); logGeometry(); } }, 4000);
+        mLayout.postDelayed(new Runnable() { public void run() { logGeometry(); } }, 12000);
     }
 
     private final Runnable fitBars = new Runnable() {
@@ -188,8 +227,26 @@ public class NotAHeroActivity extends SDLActivity {
                     + (wi.isVisible(android.view.WindowInsets.Type.navigationBars()) ? " nav visible" : " nav oculta")
                     + (wi.isVisible(android.view.WindowInsets.Type.statusBars()) ? ", estado visible" : ", estado oculta");
             }
-            String g = "pantalla " + m.widthPixels + "x" + m.heightPixels + ", ventana " + d.getWidth() + "x" + d.getHeight()
-                + ", juego " + sv + ", barras " + ins;
+            String phys = "";
+            try { android.view.Display.Mode md = getWindowManager().getDefaultDisplay().getMode(); phys = " (física " + md.getPhysicalWidth() + "x" + md.getPhysicalHeight() + ")"; } catch (Throwable t) { }
+            String sf = "";
+            try { if (mSurface != null) { android.graphics.Rect r = mSurface.getHolder().getSurfaceFrame(); sf = ", búfer " + r.width() + "x" + r.height(); } } catch (Throwable t) { }
+            String lay = mLayout != null ? ", margen " + mLayout.getPaddingLeft() + "," + mLayout.getPaddingTop() + "," + mLayout.getPaddingRight() + "," + mLayout.getPaddingBottom() : "";
+            /* fondo de la barra de navegación que pinta la propia ventana (sospechoso de la franja negra) */
+            String nb = "";
+            try {
+                android.view.View v = d.findViewById(android.R.id.navigationBarBackground);
+                if (v != null) {
+                    v.getLocationOnScreen(at);
+                    int col = 0;
+                    if (v.getBackground() instanceof android.graphics.drawable.ColorDrawable) col = ((android.graphics.drawable.ColorDrawable) v.getBackground()).getColor();
+                    nb = ", fondo barra nav " + v.getWidth() + "x" + v.getHeight() + " en " + at[0] + "," + at[1]
+                        + (v.getVisibility() == android.view.View.VISIBLE ? " visible" : " oculto") + " color " + Integer.toHexString(col);
+                } else nb = ", sin fondo de barra nav";
+                nb += ", color barra " + Integer.toHexString(getWindow().getNavigationBarColor());
+            } catch (Throwable t) { }
+            String g = "pantalla " + m.widthPixels + "x" + m.heightPixels + phys + ", ventana " + d.getWidth() + "x" + d.getHeight()
+                + ", juego " + sv + sf + lay + ", barras " + ins + nb;
             if (!g.equals(lastGeo)) { lastGeo = g; NotAHeroApp.trace(g); }
         } catch (Throwable t) { }
     }
@@ -268,6 +325,7 @@ public class NotAHeroActivity extends SDLActivity {
     }
 
     private static void stopAll() {
+        if (self == null) return;
         Vibrator v = (Vibrator) self.getSystemService(Context.VIBRATOR_SERVICE);
         if (v != null) v.cancel();
     }

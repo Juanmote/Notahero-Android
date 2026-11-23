@@ -11,6 +11,41 @@
 void rt_log_open(const char *path);
 void rt_log(const char *fmt, ...);
 
+/* ======== suspensión ========
+ * Al suspender la consola (o salir a otra app) SDL para el hilo del juego, pero el sonido lo mezcla OpenAL en su
+ * propio hilo y seguía sonando (y la consola no llegaba a dormir). NotAHeroActivity.onPause/onResume llaman aquí:
+ * se pausa y se reanuda el dispositivo de OpenAL (extensión ALC_SOFT_pause_device de OpenAL Soft). */
+#include <jni.h>
+#include <dlfcn.h>
+typedef void *(*alc_cur_t)(void);
+typedef void *(*alc_dev_t)(void *);
+typedef void (*alc_pause_t)(void *);
+typedef void *(*alc_proc_t)(void *, const char *);
+JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeSuspend(JNIEnv *env, jclass cls, jint on) {
+    static alc_cur_t cur; static alc_dev_t dev_of; static alc_pause_t pause, resume; static int loaded;
+    static int paused;
+    if (!loaded) {
+        loaded = 1;
+        void *h = dlopen("libopenal.so", RTLD_NOW);
+        if (h) {
+            cur = (alc_cur_t)dlsym(h, "alcGetCurrentContext");
+            dev_of = (alc_dev_t)dlsym(h, "alcGetContextsDevice");
+            pause = (alc_pause_t)dlsym(h, "alcDevicePauseSOFT");
+            resume = (alc_pause_t)dlsym(h, "alcDeviceResumeSOFT");
+            alc_proc_t gp = (alc_proc_t)dlsym(h, "alcGetProcAddress");
+            if (gp && !pause) pause = (alc_pause_t)gp(NULL, "alcDevicePauseSOFT");
+            if (gp && !resume) resume = (alc_pause_t)gp(NULL, "alcDeviceResumeSOFT");
+        }
+        if (!cur || !dev_of || !pause || !resume) rt_log("suspensión: sin pausa de OpenAL");
+    }
+    if (!cur || !dev_of || !pause || !resume) return;
+    void *ctx = cur();
+    void *dev = ctx ? dev_of(ctx) : NULL;
+    if (!dev) return;
+    if (on && !paused) { pause(dev); paused = 1; rt_log("suspensión: sonido en pausa"); }
+    else if (!on && paused) { resume(dev); paused = 0; rt_log("suspensión: sonido reanudado"); }
+}
+
 static int g_argc; static char **g_argv;
 static void *game_thread(void *p) {
     /* el hilo del juego hace todo (lógica y dibujo): prioridad alta para que el planificador no lo deje en
@@ -81,4 +116,13 @@ int SDL_main(int argc, char **argv) {
     if (pthread_create(&th, &at, game_thread, NULL) != 0) { rt_log("no se pudo crear el hilo del juego"); return 1; }
     pthread_join(th, NULL);
     return 0;
+}
+
+/* trazas de Java (pantalla, botones, pausa) también en notahero_log.txt */
+JNIEXPORT void JNICALL Java_com_notahero_recomp_NotAHeroActivity_nativeLog(JNIEnv *env, jclass cls, jstring s) {
+    if (!s) return;
+    const char *c = (*env)->GetStringUTFChars(env, s, NULL);
+    if (!c) return;
+    rt_log("java: %s", c);
+    (*env)->ReleaseStringUTFChars(env, s, c);
 }
