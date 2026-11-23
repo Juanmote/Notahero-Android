@@ -353,7 +353,7 @@ public class NotAHeroActivity extends SDLActivity {
         return new String[] { dir != null ? dir : "", app != null ? app.getAbsolutePath() : "",
             extra("lang"), extra("scale"), extra("smooth"), extra("filter"), extra("color"), extra("bright"),
             extra("ff"), extra("dialog"), extra("god"), extra("ammo"), extra("zoom"), extra("hud"), extra("zbtn"), extra("shot"),
-            extra("diff"), extra("profile"), extra("swap"), extra("pace") };
+            extra("diff"), extra("profile"), "" /* hueco de la antigua opción de campaña */, extra("pace") };
     }
 
     private String extra(String k) {

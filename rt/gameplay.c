@@ -252,7 +252,7 @@ static void io_log(const char *what, int fi, const IoSnap *a) {
            what, fi, (b.t - a->t) / 1000.0, (unsigned long long)(b.on - a->on), (unsigned long long)(b.of - a->of),
            (b.ous - a->ous) / 1000.0, (b.rb - a->rb) / 1048576.0, (unsigned long long)(b.rn - a->rn), (b.rus - a->rus) / 1000.0);
     if (b.zn != a->zn || b.un != a->un)
-        rt_log("carga: %s: %llu imágenes descomprimidas (%.1f MB) en %.0f ms; %llu texturas subidas en %.0f ms", what,
+        rt_log("carga: %s: %llu imágenes descomprimidas (%.1f MB) en %.0f ms; %llu texturas preparadas en %.0f ms", what,
                (unsigned long long)(b.zn - a->zn), (b.zout - a->zout) / 1048576.0, (b.zus - a->zus) / 1000.0,
                (unsigned long long)(b.un - a->un), (b.uus - a->uus) / 1000.0);
 }
@@ -265,147 +265,66 @@ static uint64_t call_orig(Cpu *c, uint64_t self) {
     return c->r[0];
 }
 
-/* ---------------- Bunny Lord y los héroes en las dos campañas (opción NAH_SWAP = si)
- * Las dos campañas comparten la lista de niveles (Src/LEVELS/SETTINGS.ini: 1..25 normales, 30..32 del DLC).
- * Pantallas (índice = número de frame - 1):
- *   11 sesión informativa normal -> 2 selección de personaje -> 5 transición -> 3 partida normal
- *   21 sesión informativa del DLC -> 22 partida de Bunny Lord (sin selección)
- *   5 (Frames::handle_frame_6_events) mira el nivel (valor +0x68 de Frames+0x6020): < 30 -> 3, >= 30 -> 22.
- * Selección de personaje (pantalla 2, handle_frame_3_events): cursor = valor A (+0x50) del objeto Frames+0x5f0,
- * 0..8 con vuelta (de 8 a 0 y de 0 a 8). Cada índice tiene su objeto (abajo) y pone el tipo de personaje en el
- * valor global +0x40 (lo lee la partida y Charactertypes.ini).
- * Con la opción:
- *   - En la selección se añade una casilla más, Bunny Lord, entre el último y el primero: se crea un Player2_463
- *     (el Bunny Lord jugable) en la pantalla. Mientras está elegido, el cursor del juego se queda en el último.
- *   - La sesión informativa del DLC pasa por la selección (21 -> 2) y "volver" vuelve al mapa del DLC (2 -> 20).
- *   - En la transición (5): con Bunny Lord elegido -> 22 (tipo 0, para que la pantalla 22 no cree también un
- *     héroe); con un héroe -> 3, sea el nivel que sea. */
-#define FR_NEXT 0x6048
-#define FR_CURSOR 0x5f0
-#define FR_STRIP 0x730
-#define FN_SET_VISIBLE 0x636df0ull
-#define FN_FORCE_FRAME 0x914750ull
-#define FN_STOP_ANIM 0x917a50ull
-#define FN_START_ANIM 0x917a60ull
-#define FN_CREATE_BL 0x5cfb50ull
-#define FN_ADD_OBJECT 0x635880ull
 uint64_t rt_callback(Cpu *c, uint64_t fn, int n, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3);
-static const int sel_obj[9] = { 0x630, 0x670, 0x870, 0x6f0, 0x8b0, 0x7f0, 0x6b0, 0x7b0, 0x830 };
-static int opt_swap = -1;
-static int pick_bl;          /* Bunny Lord elegido en la última selección */
-static int dlc_route;        /* la selección se abrió desde la sesión del DLC */
-static struct { uint64_t frame, bl; int in_bl, anchor, row; double last; } sel;
 
-static double cursor_val(uint64_t self) {
-    uint64_t o = LD64(self + FR_CURSOR);
-    return o ? LDF64(LD64(o + 0x20) + 0x50) : -1;
-}
-static void set_cursor(Cpu *c, uint64_t self, int v) {
-    uint64_t o = LD64(self + FR_CURSOR);
-    if (!o) return;
-    STF64(LD64(o + 0x20) + 0x50, (double)v);
-    rt_callback(c, FN_FORCE_FRAME, 2, o, (uint64_t)v, 0, 0);
-    uint64_t st = LD64(self + FR_STRIP);
-    if (st) STF64(LD64(st + 0x20) + 0x58, 7.0 * v);
-    for (int i = 0; i < 9; i++) { uint64_t h = LD64(self + sel_obj[i]); if (h) STF64(LD64(h + 0x20) + 0x60, 0.0); }
-}
+/* ---------------- línea final de los créditos del juego (pantalla 16): "- Ported by Juanmote -"
+ * Las tarjetas (Creds_358, lista Frames+0x4f38) suben solas; su valor A (+0x50) es el borde de abajo. El contador
+ * Frames+0x4e30 (valor +0x58) cuenta las creadas: con 35 ya está la última. La línea nueva va debajo de la
+ * última tarjeta y sube con ella (la dibuja filters.c encima de la imagen). El evento 4050 vuelve al menú (pantalla
+ * 13) cuando la última tarjeta sale por arriba: se retrasa hasta que también haya salido la línea. */
+#define FR_NEXT 0x6048
+#define CR_LIST 0x4f38
+#define CR_COUNT 0x4e30
+#define CR_TOTAL 35.0
+#define CR_GAP 26.0
+#define CR_H 18.0                 /* alto de la línea (coordenadas del juego): lo usa filters.c */
+static struct { int on, has, held; double y, vy, last_a; } cr;
 
-static void select_enter(Cpu *c, uint64_t self) {
-    memset(&sel, 0, sizeof sel);
-    sel.frame = self;
-    sel.last = cursor_val(self);
-    pick_bl = 0;
-    int minx = 1 << 30, maxx = -(1 << 30), y = 0, n = 0;
-    for (int i = 0; i < 9; i++) {
-        uint64_t h = LD64(self + sel_obj[i]);
-        if (!h) continue;
-        int x = (int)LD32(h + 0x8); y += (int)LD32(h + 0xc); n++;
-        if (x < minx) minx = x;
-        if (x > maxx) maxx = x;
-        rt_log("selección: casilla %d en %d,%d %s", i, x, (int)LD32(h + 0xc), (LD32(h + 0x18) & 1) ? "visible" : "oculta");
-    }
-    if (!n) return;
-    y /= n;
-    sel.row = maxx - minx > 200;
-    int x = sel.row ? maxx + (maxx - minx) / 8 : LD32(LD64(self + sel_obj[8]) + 0x8);
-    if (x > 680) x = 680;
-    uint64_t bl = rt_callback(c, FN_CREATE_BL, 2, (uint64_t)(int64_t)x, (uint64_t)(int64_t)y, 0, 0);
-    if (!bl) return;
-    rt_callback(c, FN_ADD_OBJECT, 3, self, bl, 0, 0);
-    sel.bl = bl;
-    rt_callback(c, FN_STOP_ANIM, 1, bl, 0, 0, 0);
-    if (!sel.row) rt_callback(c, FN_SET_VISIBLE, 2, bl, 0, 0, 0);
-    rt_log("selección: Bunny Lord añadido en %d,%d (%s)", x, y, sel.row ? "fila" : "en el sitio del personaje elegido");
+/* posición (borde de arriba, coordenadas del juego) de la línea; 0 si no hay que dibujarla */
+int nah_credits_line(float *y) {
+    if (!cr.on || !cr.has) return 0;
+    if (cr.y > 460 || cr.y + CR_H < -2) return 0;
+    *y = (float)cr.y;
+    return 1;
 }
 
-/* después de cada actualización de la pantalla de selección */
-static void select_update(Cpu *c, uint64_t self) {
-    if (!sel.bl) return;
-    double now = cursor_val(self), prev = sel.last;
-    if (now != prev) {
-        int p = (int)prev, n = (int)now;
-        if (!sel.in_bl) {
-            if ((p >= 5 && n <= 3 && n < p) || (p <= 3 && n >= 5 && n > p)) {
-                /* vuelta por un extremo: se entra en la casilla de Bunny Lord */
-                sel.in_bl = 1;
-                sel.anchor = n > p ? n : p;      /* el último índice, quede donde quede el cursor */
-                if (n != sel.anchor) set_cursor(c, self, sel.anchor);
-                rt_callback(c, FN_START_ANIM, 1, sel.bl, 0, 0, 0);
-                rt_log("selección: Bunny Lord");
-            }
-        } else {
-            sel.in_bl = 0;
-            /* derecha: del último al primero (se queda); izquierda: al último */
-            if (n > 3) set_cursor(c, self, sel.anchor);
-            rt_callback(c, FN_STOP_ANIM, 1, sel.bl, 0, 0, 0);
-            if (!sel.row) rt_callback(c, FN_SET_VISIBLE, 2, sel.bl, 0, 0, 0);
+static void credits_update(uint64_t f) {
+    int fi = (int)LD32(f + 0x18);
+    if (fi != 16) { memset(&cr, 0, sizeof cr); return; }
+    if (!cr.on) { memset(&cr, 0, sizeof cr); cr.on = 1; }
+    uint64_t co = LD64(f + CR_COUNT);
+    double cnt = co ? LDF64(LD64(co + 0x20) + 0x58) : 0;
+    if (cnt < CR_TOTAL) return;
+    /* la tarjeta más baja (la última) */
+    uint64_t base = LD64(f + CR_LIST);
+    int n = (int)LD64(f + CR_LIST + 8);
+    double maxa = -1e9;
+    int found = 0;
+    if (base && n > 1 && n < 200)
+        for (int i = 1; i < n; i++) {
+            uint64_t o = LD64(base + 16 * (uint64_t)i);
+            if (!o || !LD64(o + 0x20)) continue;
+            double a = LDF64(LD64(o + 0x20) + 0x50);
+            if (a > maxa) maxa = a;
+            found = 1;
         }
-        sel.last = cursor_val(self);
-    }
-    pick_bl = sel.in_bl;
-    if (sel.in_bl) {
-        uint64_t h = LD64(self + sel_obj[sel.anchor >= 0 && sel.anchor < 9 ? sel.anchor : 8]);
-        if (h) {
-            if (sel.row) rt_callback(c, FN_STOP_ANIM, 1, h, 0, 0, 0);
-            else rt_callback(c, FN_SET_VISIBLE, 2, h, 0, 0, 0);
-        }
-        if (!sel.row) rt_callback(c, FN_SET_VISIBLE, 2, sel.bl, 1, 0, 0);
-    }
-}
-
-static void swap_campaign(Cpu *c, uint64_t self, int fi, int fi_before) {
-    if (opt_swap < 0) {
-        const char *e = getenv("NAH_SWAP");
-        opt_swap = e && *e && strcmp(e, "no") != 0;   /* "si" (y los valores antiguos bl/heroes/ambos) */
-        rt_log("campaña: %s", opt_swap ? "Bunny Lord y héroes en las dos campañas" : "original");
-    }
-    if (!opt_swap) return;
-    static int last = -1;
-    (void)fi_before;
-    if (fi == 2) {
-        if (last != 2 || !sel.frame) select_enter(c, self);
-        select_update(c, self);
-    } else sel.frame = 0;
-    last = fi;
-    int next = (int)LD32(self + FR_NEXT);
-    if (fi == 21 && next == 22) {
-        ST32(self + FR_NEXT, 2); dlc_route = 1;
-        rt_log("campaña: sesión del DLC -> selección de personaje");
-    } else if (fi == 11 && next == 2) {
-        dlc_route = 0;
-    } else if (fi == 2 && next == 7 && dlc_route) {
-        ST32(self + FR_NEXT, 20);
-    } else if (fi == 5 && (next == 3 || next == 22)) {
-        int to = pick_bl ? 22 : 3;
-        uint64_t g = LD64(self + 0x6020);
-        if (to == 22 && g) STF64(g + 0x40, 0.0);
-        if (to != next) {
-            ST32(self + FR_NEXT, (uint32_t)to);
-            rt_log("campaña: nivel %.0f con %s", g ? LDF64(g + 0x68) : -1.0, to == 22 ? "Bunny Lord" : "un héroe");
-        }
+    if (found) {
+        if (cr.has) { double d = maxa - cr.last_a; if (d < 0 && d > -20) cr.vy = d; }
+        cr.last_a = maxa;
+        cr.y = maxa + CR_GAP;
+        if (!cr.has) { cr.has = 1; rt_log("créditos: línea final preparada"); }
+    } else if (cr.has) cr.y += cr.vy < 0 ? cr.vy : -1.0;
+    if (!cr.has) return;
+    int next = (int)LD32(f + FR_NEXT);
+    if (cr.y + CR_H > -2) {
+        /* aún se ve (o está por salir): el fin de los créditos por la última tarjeta espera */
+        if (next == 13 && (!found || maxa < 0)) { ST32(f + FR_NEXT, 0xffffffffu); cr.held = 1; }
+    } else if (cr.held && next == -1) {
+        ST32(f + FR_NEXT, 13);
+        cr.held = 0;
+        rt_log("créditos: fin, con la línea final");
     }
 }
-
 void WR_frame_update(Cpu *c) {
     uint64_t self = c->r[7];
     read_options();
@@ -429,7 +348,7 @@ void WR_frame_update(Cpu *c) {
     if (mono_us() - up.t > 150000) io_log("actualización larga", (int)LD32(self + 0x18), &up);
     apply_cheats(self);
     port_default_controls(self);
-    swap_campaign(c, self, (int)LD32(self + 0x18), fi);
+    credits_update(self);
     for (int k = 1; k < n && (r & 0xff); k++) {
         if ((int)LD32(self + 0x18) != fi) break;
         clear_once_inputs();

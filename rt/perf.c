@@ -69,6 +69,123 @@ void WR_upload_texture(Cpu *c) {
     c->r[4] += 8;
 }
 
+/* ---------------- subida de texturas diferida
+ * Al cargar un nivel el juego sube a la GPU todas las imágenes de la pantalla (unas 16 000, 150 MB): en las
+ * consolas con gl4es eso eran 7,5 s de los 8 de la carga, casi todo dentro del driver (una reserva de memoria de
+ * GPU por textura). Muchas de esas imágenes no se llegan a dibujar en el nivel.
+ * Ahora Image::upload_texture (la parte que sube, 0x607c90, envuelta) hace lo mismo que el original salvo el
+ * glTexImage2D: crea la máscara de colisiones (+0x20, un bit por píxel con alfa), pide un nombre de textura
+ * (+0x10) y se queda con los píxeles (+0x18). La subida de verdad se hace la primera vez que el juego enlaza
+ * esa textura para dibujarla (glBindTexture, interceptada). Si el juego la borra antes (glDeleteTextures,
+ * interceptada) se olvida. Así la carga solo descomprime y la subida se reparte por los primeros fotogramas. */
+typedef unsigned GLuint_;
+static void (*h_bind)(unsigned, GLuint_);
+static void (*h_del)(int, const GLuint_ *);
+static void (*h_gen)(int, GLuint_ *);
+static void (*h_teximage)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *);
+static void (*h_texparam)(unsigned, unsigned, int);
+static int lazy_state = -1;   /* -1 sin mirar, 0 no, 1 sí */
+#define PEND_MAX (1 << 20)
+static uint64_t *pend;        /* textura -> Image* pendiente de subir */
+static uint64_t lazy_made, lazy_up;
+void *rt_host_sym(const char *n);
+void F_607c90_orig(Cpu *c);
+
+static void gl_syms(void) {
+    if (h_bind) return;
+    *(void **)&h_bind = rt_host_sym("glBindTexture");
+    *(void **)&h_del = rt_host_sym("glDeleteTextures");
+    *(void **)&h_gen = rt_host_sym("glGenTextures");
+    *(void **)&h_teximage = rt_host_sym("glTexImage2D");
+    *(void **)&h_texparam = rt_host_sym("glTexParameteri");
+}
+static int lazy_on(void) {
+    if (lazy_state >= 0) return lazy_state;
+    gl_syms();
+    const char *e = getenv("NAH_LAZYTEX");
+    lazy_state = !(e && !strcmp(e, "0")) && h_bind && h_del && h_gen && h_teximage && h_texparam;
+    if (lazy_state && !(pend = calloc(PEND_MAX, sizeof *pend))) lazy_state = 0;
+    rt_log("texturas: %s", lazy_state ? "se suben al dibujarlas por primera vez" : "se suben al cargar (como el original)");
+    return lazy_state;
+}
+
+/* Image::upload_texture() [parte que sube] (Image *this en rdi) */
+void WR_upload_part(Cpu *c) {
+    uint64_t im = c->r[7];
+    uint64_t data = im ? LD64(im + 0x18) : 0;
+    GLuint_ t = 0;
+    if (data && lazy_on()) h_gen(1, &t);
+    if (!t || t >= PEND_MAX) {
+        if (t) h_del(1, &t);
+        c->r[4] -= 8; ST64(c->r[4], 0);
+        F_607c90_orig(c);
+        c->r[4] += 8;
+        return;
+    }
+    /* máscara de colisiones, igual que el original: palabra de 32 bits por cada 32 píxeles, bit = alfa != 0 */
+    int w = (int16_t)LD16(im + 0xc), h = (int16_t)LD16(im + 0xe);
+    int n = w * h;
+    int words = n > 0 ? (n + 31) / 32 : 0;
+    uint32_t *mask = malloc((size_t)words * 4 + (words ? 0 : 4));
+    const unsigned char *px = (const unsigned char *)(uintptr_t)data;
+    if (mask) {
+        for (int k = 0; k < words; k++) {
+            uint32_t m = 0;
+            int i0 = k * 32, i1 = i0 + 32 > n ? n : i0 + 32;
+            for (int i = i0; i < i1; i++) if (px[4 * (size_t)i + 3]) m |= 1u << (i - i0);
+            mask[k] = m;
+        }
+    }
+    ST64(im + 0x20, (uint64_t)(uintptr_t)mask);
+    ST32(im + 0x10, t);
+    pend[t] = im;
+    /* si el juego cree que ese nombre ya está enlazado (de una textura borrada antes), no lo volvería a enlazar */
+    if (LD32(0xd7e230ull) == t) ST32(0xd7e230ull, 0xffffffffu);
+    lazy_made++;
+    c->r[4] += 8;                       /* ret */
+}
+
+/* subida real de una textura pendiente (ya enlazada) */
+static void upload_now(uint64_t im, GLuint_ t) {
+    uint64_t data = LD64(im + 0x18);
+    if (LD32(im + 0x10) != t || !data) return;
+    int w = (int16_t)LD16(im + 0xc), h = (int16_t)LD16(im + 0xe);
+    uint64_t t0 = us_now();
+    h_teximage(0x0DE1, 0, 0x1908, w, h, 0, 0x1908, 0x1401, (const void *)(uintptr_t)data);
+    h_texparam(0x0DE1, 0x2802, 0x812F);
+    h_texparam(0x0DE1, 0x2803, 0x812F);
+    int lin = (LD16(im + 2) & 0x20) != 0;
+    h_texparam(0x0DE1, 0x2800, lin ? 0x2601 : 0x2600);
+    h_texparam(0x0DE1, 0x2801, lin ? 0x2601 : 0x2600);
+    if (!(LD16(im + 2) & 0x10)) { free((void *)(uintptr_t)data); ST64(im + 0x18, 0); }
+    nah_upload_us += us_now() - t0;
+    lazy_up++;
+    if (lazy_up == 1 || lazy_up % 2000 == 0)
+        rt_log("texturas: %llu subidas al dibujarlas (de %llu preparadas)", (unsigned long long)lazy_up, (unsigned long long)lazy_made);
+}
+
+/* glBindTexture(target, tex) */
+void X_glBindTexture(Cpu *c) {
+    unsigned target = (unsigned)c->r[7];
+    GLuint_ t = (GLuint_)c->r[6];
+    gl_syms();
+    h_bind(target, t);
+    if (pend && target == 0x0DE1 && t && t < PEND_MAX && pend[t]) {
+        uint64_t im = pend[t];
+        pend[t] = 0;
+        upload_now(im, t);
+    }
+}
+
+/* glDeleteTextures(n, textures) */
+void X_glDeleteTextures(Cpu *c) {
+    int n = (int)c->r[7];
+    const GLuint_ *ts = (const GLuint_ *)(uintptr_t)c->r[6];
+    gl_syms();
+    if (pend && ts) for (int i = 0; i < n; i++) if (ts[i] && ts[i] < PEND_MAX) pend[ts[i]] = 0;
+    h_del(n, ts);
+}
+
 /* ---------------- perfilador */
 #ifdef __ANDROID__
 #include <signal.h>

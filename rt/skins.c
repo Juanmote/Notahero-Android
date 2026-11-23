@@ -8,8 +8,8 @@
  *
  * El editor del launcher guarda en <carpeta de la app>/skins.txt una línea por personaje:
  *     STEVE b1af9b=ff0000 515723=2040a0 ...
- * (color original = color nuevo). Image::load (0x614000) está envuelta: después de descomprimir una imagen de
- * un personaje con skin se cambian sus píxeles antes de subirla a la GPU. Cada píxel toma el cambio del color
+ * (color original = color nuevo). Antes de subir a la GPU una imagen de un personaje con skin se cambian sus
+ * píxeles (nah_skin_apply, desde rt/perf.c). Cada píxel toma el cambio del color
  * original más parecido (diferencia máxima de 24 por canal) y conserva su diferencia con él (sombras y brillos). */
 #include "shim.h"
 #include <stdio.h>
@@ -18,7 +18,6 @@
 #include "skins_ids.h"
 
 void rt_log(const char *fmt, ...);
-void F_614000_orig(Cpu *c);
 
 #define NIMG 20805
 #define MAXMAP 12
@@ -85,25 +84,45 @@ static void recolor(const Skin *s, unsigned char *p, int npx) {
     }
 }
 
-/* Image::load(Image *this) */
+/* Cambia los colores de una imagen recién descomprimida (si es de un personaje con skin). */
+void nah_skin_apply(uint64_t im) {
+    if (!ready) load_skins();
+    if (!im) return;
+    unsigned id = LD16(im);
+    unsigned flags = LD16(im + 2);
+    if ((flags & 2) || id >= NIMG || !owner[id]) return;
+    uint64_t data = LD64(im + 0x18);
+    int w = (int16_t)LD16(im + 0xc), h = (int16_t)LD16(im + 0xe);
+    if (!data || w <= 0 || h <= 0 || w > 4096 || h > 4096) return;
+    recolor(&skin[owner[id] - 1], (unsigned char *)(uintptr_t)data, w * h);
+    recolored++;
+    if (recolored == 1 || recolored == 100 || recolored == 1000) rt_log("skins: %lu imágenes con colores cambiados (última %u)", recolored, id);
+}
+
+/* Las imágenes se descomprimen en dos sitios: Image::load (0x614000) y get_internal_image (0x614870), que lo hace
+ * por su cuenta y es por donde pasan casi todas (en la v0.19 solo estaba envuelta la primera, y por eso en la
+ * partida el personaje salía con sus colores de siempre). Las dos están envueltas: si la imagen no tenía datos
+ * ni textura, al volver se le cambian los colores. Las copias (Image::copy) copian los píxeles ya cambiados. */
+void F_614000_orig(Cpu *c);
+void F_614870_orig(Cpu *c);
+static int img_empty(uint64_t im) { return im && !LD32(im + 0x10) && !LD64(im + 0x18); }
+
 void WR_image_load(Cpu *c) {
     uint64_t im = c->r[7];
-    if (!ready) load_skins();
-    /* solo si de verdad se carga ahora (si ya tenía datos o textura, Image::load no hace nada) */
-    int fresh = im && !LD32(im + 0x10) && !LD64(im + 0x18);
+    int fresh = img_empty(im);
     c->r[4] -= 8; ST64(c->r[4], 0);
     F_614000_orig(c);
-    if (fresh) {
-        unsigned id = LD16(im);
-        unsigned flags = LD16(im + 2);
-        if (!(flags & 2) && id < NIMG && owner[id]) {
-            uint64_t data = LD64(im + 0x18);
-            int w = (int16_t)LD16(im + 0xc), h = (int16_t)LD16(im + 0xe);
-            if (data && w > 0 && h > 0 && w <= 4096 && h <= 4096) {
-                recolor(&skin[owner[id] - 1], (unsigned char *)(uintptr_t)data, w * h);
-                if (!recolored++) rt_log("skins: aplicando colores (primera imagen %u)", id);
-            }
-        }
-    }
+    if (fresh) nah_skin_apply(im);
+    c->r[4] += 8;
+}
+
+/* get_internal_image(unsigned id) -> Image* (tabla en 0xd86400) */
+void WR_get_internal_image(Cpu *c) {
+    unsigned id = (unsigned)c->r[7];
+    uint64_t prev = id < NIMG ? LD64(0xd86400ull + 8 * (uint64_t)id) : 1;
+    int fresh = id < NIMG && (!prev || img_empty(prev));
+    c->r[4] -= 8; ST64(c->r[4], 0);
+    F_614870_orig(c);
+    if (fresh) nah_skin_apply(c->r[0]);
     c->r[4] += 8;
 }

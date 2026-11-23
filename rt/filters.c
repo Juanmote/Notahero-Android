@@ -274,14 +274,20 @@ static const char *FS_OV =
     "varying vec2 uv;\n"
     "vec3 T(vec2 p) { return texture2D(tex, (floor(p) + 0.5) / src).rgb; }\n"
     "float fg(vec2 p) { vec3 d = abs(T(p) - bk); return step(0.09, max(max(d.r, d.g), d.b)); }\n"
+    "float dk(vec2 p) { vec3 d = abs(T(p) - bk); return max(max(d.r, d.g), d.b); }\n"
     "void main() {\n"
     "  vec2 p = uv * src;\n"
     "  vec3 c = (cm * vec4(T(p), 1.0)).rgb + co.rgb;\n"
     "  if (okbk < 0.5) { gl_FragColor = vec4(clamp(c, 0.0, 1.0), 0.82); return; }\n"
-    "  if (fg(p) > 0.5) { gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); return; }\n"
+    /* el fondo de la barra en 5 puntos de su fila de abajo: si ya no es el color medido (fundido al pasar de
+     * pantalla, destello...), las piezas se desvanecen en vez de quedar como un recuadro de color */
+    "  float m = max(max(dk(vec2(20.0, 2.0)), dk(vec2(180.0, 2.0))), max(dk(vec2(350.0, 2.0)), max(dk(vec2(520.0, 2.0)), dk(vec2(680.0, 2.0)))));\n"
+    "  float vis = 1.0 - smoothstep(0.05, 0.16, m);\n"
+    "  if (vis < 0.004) discard;\n"
+    "  if (fg(p) > 0.5) { gl_FragColor = vec4(clamp(c, 0.0, 1.0), vis); return; }\n"
     "  float o = 0.0;\n"
     "  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) o = max(o, fg(p + vec2(float(x), float(y))));\n"
-    "  gl_FragColor = vec4(0.0, 0.0, 0.0, o);\n"
+    "  gl_FragColor = vec4(0.0, 0.0, 0.0, o * vis);\n"
     "}\n";
 
 /* color liso con transparencia (barra de vida sobre la cabeza) */
@@ -694,6 +700,106 @@ static void draw_filtered(void) {
     if (scis) gl.Enable(GL_SCISSOR_TEST); else gl.Disable(GL_SCISSOR_TEST);
 }
 
+
+/* ================= línea final de los créditos del juego ("- Ported by Juanmote -") =================
+ * La posición la lleva rt/gameplay.c (sube con la última tarjeta). Letra de píxeles propia de 5x9 (con
+ * descendentes), cada píxel de la letra = 2 píxeles del juego, en blanco con sombra negra. */
+int nah_credits_line(float *y);
+#define CR_TEXT "- Ported by Juanmote -"
+#define CR_PX 2.0f
+static const struct { char ch; const char *rows[9]; } glyphs[] = {
+    { '-', { "00000", "00000", "00000", "00000", "11111", "00000", "00000", "00000", "00000" } },
+    { 'P', { "11110", "10001", "10001", "11110", "10000", "10000", "10000", "00000", "00000" } },
+    { 'J', { "00111", "00010", "00010", "00010", "00010", "10010", "01100", "00000", "00000" } },
+    { 'o', { "00000", "00000", "01110", "10001", "10001", "10001", "01110", "00000", "00000" } },
+    { 'r', { "00000", "00000", "10110", "11001", "10000", "10000", "10000", "00000", "00000" } },
+    { 't', { "01000", "01000", "11100", "01000", "01000", "01001", "00110", "00000", "00000" } },
+    { 'e', { "00000", "00000", "01110", "10001", "11111", "10000", "01110", "00000", "00000" } },
+    { 'd', { "00001", "00001", "01101", "10011", "10001", "10011", "01101", "00000", "00000" } },
+    { 'b', { "10000", "10000", "10110", "11001", "10001", "11001", "10110", "00000", "00000" } },
+    { 'y', { "00000", "00000", "10001", "10001", "10001", "10011", "01101", "00001", "01110" } },
+    { 'u', { "00000", "00000", "10001", "10001", "10001", "10011", "01101", "00000", "00000" } },
+    { 'a', { "00000", "00000", "01110", "00001", "01111", "10001", "01111", "00000", "00000" } },
+    { 'n', { "00000", "00000", "10110", "11001", "10001", "10001", "10001", "00000", "00000" } },
+    { 'm', { "00000", "00000", "11010", "10101", "10101", "10001", "10001", "00000", "00000" } },
+};
+#define CR_MAXQ 1200
+static float crv[CR_MAXQ * 12], crt[CR_MAXQ * 12];
+static int cr_quads(float gx, float gy, float X, float Yt, float sx, float sy, int sh, int sw, float off) {
+    int q = 0;
+    const char *t = CR_TEXT;
+    for (int i = 0; t[i]; i++, gx += 6 * CR_PX) {
+        int g = -1;
+        for (unsigned k = 0; k < sizeof glyphs / sizeof glyphs[0]; k++) if (glyphs[k].ch == t[i]) g = (int)k;
+        if (g < 0) continue;
+        for (int r = 0; r < 9; r++) for (int col = 0; col < 5; col++) {
+            if (glyphs[g].rows[r][col] != '1' || q >= CR_MAXQ) continue;
+            float x0 = X + (gx + col * CR_PX) * sx + off, y0 = Yt + (gy + r * CR_PX) * sy + off;   /* y desde arriba */
+            float x1 = x0 + CR_PX * sx, y1 = y0 + CR_PX * sy;
+            float X0 = 2 * x0 / sw - 1, X1 = 2 * x1 / sw - 1, Y0 = 1 - 2 * y1 / sh, Y1 = 1 - 2 * y0 / sh;
+            float v[12] = { X0, Y0, X1, Y0, X1, Y1, X1, Y1, X0, Y1, X0, Y0 };
+            memcpy(crv + 12 * q, v, sizeof v);
+            q++;
+        }
+    }
+    return q;
+}
+static void draw_credits_line(void) {
+    float gy;
+    if (!nah_credits_line(&gy)) return;
+    if (CO.broken) return;
+    if (!gl_loaded && !(gl_loaded = load_gl())) return;
+    if (!CO.prog && !build_col()) { CO.broken = 1; return; }
+    int w = (int)LD32(G_DRAW_X_SIZE), h = (int)LD32(G_DRAW_Y_SIZE);
+    int x = (int)LD32(G_DRAW_X_OFF), y = (int)LD32(G_DRAW_Y_OFF);
+    int sw = 0, sh = 0;
+    SDL_Window *win = (SDL_Window *)LD64(0xdaf6f0ull);
+    if (win) nah_drawable_size(win, &sw, &sh);
+    if (w <= 0 || h <= 0 || sw <= 0 || sh <= 0) return;
+    float sx = w / (float)SRC_W, sy = h / (float)SRC_H;
+    float tw = (float)(strlen(CR_TEXT) * 6 - 1) * CR_PX;
+    float gx = (SRC_W - tw) / 2;
+    static int logged;
+    if (!logged++) rt_log("créditos: dibujando la línea final");
+
+    GLboolean blend = gl.IsEnabled(GL_BLEND), scis = gl.IsEnabled(GL_SCISSOR_TEST);
+    GLint bsrc = GL_SRC_ALPHA, bdst = GL_ONE_MINUS_SRC_ALPHA;
+    gl.GetIntegerv(GL_BLEND_SRC, &bsrc);
+    gl.GetIntegerv(GL_BLEND_DST, &bdst);
+    if (scis) gl.Disable(GL_SCISSOR_TEST);
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gl.DisableClientState(GL_COLOR_ARRAY);
+    gl.ClientActiveTexture(GL_TEXTURE1);
+    gl.DisableClientState(GL_TEXTURE_COORD_ARRAY);
+    gl.ClientActiveTexture(GL_TEXTURE0);
+    gl.EnableClientState(GL_VERTEX_ARRAY);
+    gl.EnableClientState(GL_TEXTURE_COORD_ARRAY);
+    gl.UseProgram(CO.prog);
+    float sh_off = sx < 1.5f ? 1.0f : (float)(int)(sx + 0.5f);   /* sombra: 1 píxel del juego */
+    for (int pass = 0; pass < 2; pass++) {
+        int q = cr_quads(gx, gy, (float)x, (float)y, sx, sy, sh, sw, pass ? 0 : sh_off);
+        if (!q) break;
+        gl.VertexPointer(2, GL_FLOAT, 0, crv);
+        gl.TexCoordPointer(2, GL_FLOAT, 0, crt);
+        if (pass) gl.Uniform4f(CO.col, 1, 1, 1, 1); else gl.Uniform4f(CO.col, 0, 0, 0, 0.85f);
+        gl.DrawArrays(GL_TRIANGLES, 0, 6 * q);
+    }
+    gl.UseProgram(0);
+    int bt = (int)LD32(G_BOUND_TEX);
+    gl.BindTexture(GL_TEXTURE_2D, bt == -1 ? 0 : (GLuint)bt);
+    gl.EnableClientState(GL_COLOR_ARRAY);
+    gl.ClientActiveTexture(GL_TEXTURE1);
+    gl.EnableClientState(GL_TEXTURE_COORD_ARRAY);
+    gl.ClientActiveTexture(GL_TEXTURE0);
+    gl.VertexPointer(4, GL_FLOAT, 0, 0);
+    gl.ColorPointer(4, GL_FLOAT, 0, 0);
+    gl.TexCoordPointer(4, GL_FLOAT, 0, 0);
+    gl.BlendFunc((GLenum)bsrc, (GLenum)bdst);
+    if (blend) gl.Enable(GL_BLEND); else gl.Disable(GL_BLEND);
+    if (scis) gl.Enable(GL_SCISSOR_TEST);
+}
+
 /* ================= captura de pantalla (botón L3 / L1) =================
  * Se lee la pantalla tal cual se ve (con filtros), se guarda en PNG en Capturas/ dentro de la carpeta del
  * juego (en un hilo) y se avisa a Java (galería y aviso en pantalla). */
@@ -844,6 +950,7 @@ void X_SDL_GL_SwapWindow(Cpu *c) {
     if (fi != last_frame) { rt_log("pantalla %d%s", fi, (fi == 3 || fi == 22) ? " (partida)" : ""); last_frame = fi; }
     perf_hint_begin();
     draw_filtered();
+    draw_credits_line();
     maybe_screenshot();
     perf_hint_frame_end();
     SDL_GL_SwapWindow(w);

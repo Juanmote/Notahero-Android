@@ -628,7 +628,9 @@ WRAPS = {
     0x67d4e0: 'WR_player_hit',           # Frames::event_func_301: aplica el daño de las balas al jugador (invulnerable)
     0x611df0: 'WR_zlib_decode',          # stbi_zlib_decode_buffer: imágenes de Assets.dat -> zlib nativo (rt/perf.c)
     0x612720: 'WR_upload_texture',       # Image::upload_texture: solo se mide el tiempo (rt/perf.c)
-    0x614000: 'WR_image_load',           # Image::load: colores de las skins de los personajes (rt/skins.c)
+    0x607c90: 'WR_upload_part',          # Image::upload_texture (parte que sube): subida diferida al dibujar (rt/perf.c)
+    0x614000: 'WR_image_load',           # Image::load: colores de las skins (rt/skins.c)
+    0x614870: 'WR_get_internal_image',   # get_internal_image: colores de las skins (rt/skins.c)
     0x5ae420: 'WR_create_creds',         # create_creds_358: cada línea de los créditos con sus propios valores (rt/gameplay.c)
 }
 

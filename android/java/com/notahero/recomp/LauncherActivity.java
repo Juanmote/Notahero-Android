@@ -88,8 +88,6 @@ public class LauncherActivity extends Activity {
     private static final String[] SHOT_NAME = { "L3 y L1", "L3", "L1", "Desactivada" };
     private static final String[] ZOOM_NAME = { "Activado (normal)", "Activado (x1,5)", "Activado (x2)", "Distancia de visión", "Desactivado" };
     private static final String[] ONOFF_NAME = { "No", "Sí" };
-    private static final String[] SWAP_ID = { "no", "si" };
-    private static final String[] SWAP_NAME = { "Original", "Bunny Lord y héroes mezclados" };
     private static final String[] PACE_ID = { "auto", "vsync", "juego" };
     private static final String[] PACE_NAME = { "Auto", "Solo vsync", "Limitador del juego" };
 
@@ -552,7 +550,6 @@ public class LauncherActivity extends Activity {
         b.addView(cycler("Invulnerable", "god", ONOFF_ID, ONOFF_NAME, "0"));
         b.addView(cycler("Munición infinita", "ammo", ONOFF_ID, ONOFF_NAME, "0"));
         b.addView(cycler("Captura", "shot", SHOT_ID, SHOT_NAME, "l3"));
-        b.addView(cycler("Campaña", "swap", SWAP_ID, SWAP_NAME, "no"));
         b.addView(cycler("Ritmo", "pace", PACE_ID, PACE_NAME, "auto"));
         content.addView(a);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
@@ -803,7 +800,6 @@ public class LauncherActivity extends Activity {
                 i.putExtra("shot", prefs.getString("shot", "l3"));
                 i.putExtra("diff", prefs.getString("diff", "normal"));
                 i.putExtra("profile", prefs.getString("profile", "principal"));
-                i.putExtra("swap", "si".equals(prefs.getString("swap", "no")) ? "si" : "no");
                 i.putExtra("pace", prefs.getString("pace", "auto"));
                 SkinEditor.writeFile(LauncherActivity.this, prefs);
                 startActivity(i);
