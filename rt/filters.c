@@ -423,6 +423,7 @@ static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t
 /* ================= dibujo con filtro, vista y barra ================= */
 int nah_zoom_update(float dt, float zr[4], float *hud);  /* rt/zoom.c */
 int nah_hud_mode(void);
+int nah_hud_keep(float zr[4], float *hud);
 float nah_player_life(float *hx, float *hy);
 void nah_shot_poll(void);
 int nah_shot_take(void);
@@ -486,7 +487,7 @@ static void draw_life(int X, int Y, int W, int H, const float zr[4], int sw, int
 
 /* barra "mini": piezas de la barra arriba y vida sobre la cabeza.
  * (X, Y, W, H): zona de juego en la ventana (Y desde abajo); zr: trozo de la textura que se ve en ella */
-static void draw_mini_hud(int X, int Y, int W, int H, const float zr[4], int sw, int sh) {
+static void draw_mini_hud(int X, int Y, int W, int H, const float zr[4], int sw, int sh, int life) {
     if (OV.broken) return;
     if (!OV.prog && !build_ov()) { OV.broken = 1; return; }
     measure_backdrop();
@@ -510,7 +511,7 @@ static void draw_mini_hud(int X, int Y, int W, int H, const float zr[4], int sw,
     gl.UseProgram(0);
     gl.Disable(GL_BLEND);
 
-    draw_life(X, Y, W, H, zr, sw, sh);
+    if (life) draw_life(X, Y, W, H, zr, sw, sh);
 }
 
 /* rectángulo de color con transparencia (ventana, y desde abajo) */
@@ -600,12 +601,14 @@ static void draw_filtered(void) {
     float dt = last_t ? (float)(t_now - last_t) : 0.016f;
     last_t = t_now;
     float zr[4] = { 0, 0, SRC_W, SRC_H }, hb = 0;
+    int keep = nah_hud_keep(zr, &hb);           /* pausa / menú de muerte: misma barra que jugando */
     int act = nah_zoom_update(dt, zr, &hb);
-    int hud = act ? nah_hud_mode() : 0;
+    int view = act || keep;
+    int hud = view ? nah_hud_mode() : 0;
     /* con vista propia hace falta dibujar aunque el filtro sea el del juego: suavizado sigue igual y píxel
      * duro pasa a nítido (con zoom la escala ya no es entera y el píxel duro quedaría desigual) */
-    int m = mode >= 0 ? mode : !act ? -1 : base_mode == 1 ? 2 : 0;
-    if (act && m == 1) m = 2;
+    int m = mode >= 0 ? mode : !view ? -1 : base_mode == 1 ? 2 : 0;
+    if (view && m == 1) m = 2;
     /* con zoom, el suavizado emborrona (amplía el difuminado del bilineal): se pasa a nítido, que mantiene
      * los píxeles del juego definidos con el borde justo de un píxel de pantalla */
     if (act && m == 0 && zr[2] < SRC_W - 1) m = 2;
@@ -630,7 +633,7 @@ static void draw_filtered(void) {
 
     /* sin barra: la zona de juego (700x375) ocupa todo lo que pueda de la pantalla, con el mismo aspecto
      * (o estirada, si el juego ya estiraba la imagen a toda la pantalla) */
-    if (act && hud != 0) {
+    if (view && hud != 0) {
         float ga = (float)w / h, na = SRC_W / (SRC_H - 75.0f);
         int stretched = ga > 1.6f * 1.03f || ga < 1.5f;   /* 700/450 = 1,556 */
         if (stretched && w >= sw - 2) { x = 0; w = sw; y = 0; h = sh; }
@@ -672,7 +675,7 @@ static void draw_filtered(void) {
     gl.DrawArrays(GL_TRIANGLES, 0, 6);
     gl.UseProgram(0);
 
-    if (act && hud == 1) draw_mini_hud(x, gy, w, h, zr, sw, sh);
+    if (view && hud == 1) draw_mini_hud(x, gy, w, h, zr, sw, sh, act);
 
     /* estado como lo dejó el juego al final de platform_swap_buffers */
     int bt = (int)LD32(G_BOUND_TEX);

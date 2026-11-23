@@ -100,6 +100,8 @@ int SDL_main(int argc, char **argv) {
     if (argc > 16 && argv[16][0]) setenv("NAH_SHOTBTN", argv[16], 1);
     if (argc > 17 && argv[17][0]) setenv("NAH_DIFF", argv[17], 1);
     if (argc > 18 && argv[18][0]) setenv("NAH_PROFILE", argv[18], 1);
+    if (argc > 19 && argv[19][0]) setenv("NAH_SWAP", argv[19], 1);
+    if (argc > 20 && argv[20][0]) setenv("NAH_PACE", argv[20], 1);
     if (appdir) setenv("NAH_APPDIR", appdir, 1);
     rt_log("opciones: idioma=%s escalado=%s filtro=%s", getenv("NAH_LANG") ? getenv("NAH_LANG") : "-",
            getenv("NAH_SCALE") ? getenv("NAH_SCALE") : "-", getenv("NAH_SMOOTH") ? getenv("NAH_SMOOTH") : "-");

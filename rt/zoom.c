@@ -247,6 +247,29 @@ int nah_zoom_update(float dt, float zr[4], float *hud) {
     return 1;
 }
 
+/* ---------------- barra elegida también fuera del juego activo
+ * En la pausa y en el menú de muerte (reiniciar, elegir nivel, cambiar personaje) el grupo de juego está apagado
+ * y antes se volvía a la imagen original con la barra de serie. Ahora, si ya se ha jugado en esta pantalla, se
+ * mantiene la barra elegida (mini u oculta) sin zoom. Durante la carga del nivel (aún no se ha jugado) se deja
+ * la imagen original. Al reiniciar el nivel el contador de actualizaciones de la pantalla vuelve a empezar. */
+int nah_hud_keep(float zr[4], float *hud) {
+    read_view_options();
+    static int fr = -2, started;
+    static unsigned last_loop;
+    uint64_t f = LD64(G_MANAGER);
+    if (!f) return 0;
+    int fi = (int)LD32(f + 0x18);
+    unsigned loop = LD32(f + 0x604c);
+    if (fi != fr || loop < last_loop) { fr = fi; started = 0; }
+    last_loop = loop;
+    if (!nah_in_game()) return 0;
+    if (nah_playing()) { started = 1; return 0; }
+    if (!started || hud_mode == 0) return 0;
+    zr[0] = 0; zr[1] = HUD_H; zr[2] = SRC_W; zr[3] = PLAY_H;
+    *hud = 0;
+    return 1;
+}
+
 /* ---------------- botón de captura (lo lee filters.c) */
 static int shot_req;
 void nah_shot_poll(void) {

@@ -151,7 +151,7 @@ void nah_prof_rewind(int n) { if (n >= 0 && n <= s_n) s_n = n; }   /* descarta l
 typedef struct { uintptr_t a; const char *n; } Sym;
 static Sym *syms; static int nsyms;
 static uintptr_t main_lo, main_hi;
-typedef struct { uintptr_t lo, hi; char name[32]; } Lib;
+typedef struct { uintptr_t lo, hi; char name[32]; Sym *syms; int nsyms; } Lib;
 static Lib libs_r[64]; static int nlibs;
 
 static int sym_cmp(const void *x, const void *y) {
@@ -173,9 +173,14 @@ static int phdr_cb(struct dl_phdr_info *in, size_t sz, void *data) {
         } else if (ph->p_type == PT_DYNAMIC) dyn = (const ElfW(Dyn) *)(in->dlpi_addr + ph->p_vaddr);
     }
     if (hi == 0) return 0;
-    if (nlibs < 64) { libs_r[nlibs].lo = lo; libs_r[nlibs].hi = hi; snprintf(libs_r[nlibs].name, 32, "%s", *nm ? nm : "?"); nlibs++; }
-    if (!strstr(nm, "libmain") || !dyn) return 0;
-    main_lo = lo; main_hi = hi;
+    Lib *L = NULL;
+    if (nlibs < 64) { L = &libs_r[nlibs]; L->lo = lo; L->hi = hi; L->syms = NULL; L->nsyms = 0; snprintf(L->name, 32, "%s", *nm ? nm : "?"); nlibs++; }
+    int is_main = strstr(nm, "libmain") != NULL;
+    /* nombres de funciones: libmain (funciones traducidas) y las librerías donde se va el tiempo (libc, gl4es,
+     * SDL, OpenAL): así se ve si es memcpy, malloc, ioctl (driver), nanosleep (espera)... */
+    int want = is_main || strstr(nm, "libc.so") || strstr(nm, "libGL.so") || strstr(nm, "libSDL2") || strstr(nm, "libopenal");
+    if (!want || !dyn) return 0;
+    if (is_main) { main_lo = lo; main_hi = hi; }
     const ElfW(Sym) *st = NULL; const char *str = NULL; const uint32_t *gh = NULL, *hh = NULL;
     for (const ElfW(Dyn) *d = dyn; d->d_tag != DT_NULL; d++) {
         uintptr_t v = d->d_un.d_ptr;
@@ -197,15 +202,23 @@ static int phdr_cb(struct dl_phdr_info *in, size_t sz, void *data) {
         if (mx >= so) { while (!(chain[mx - so] & 1)) mx++; count = mx + 1; } else count = so;
     }
     if (!count) return 0;
-    syms = malloc(sizeof(Sym) * count);
+    Sym *t = malloc(sizeof(Sym) * count);
+    int n = 0;
     for (uint32_t i = 0; i < count; i++) {
         if (ELF64_ST_TYPE(st[i].st_info) != STT_FUNC || !st[i].st_value) continue;
-        syms[nsyms].a = in->dlpi_addr + st[i].st_value;
-        syms[nsyms].n = str + st[i].st_name;
-        nsyms++;
+        t[n].a = in->dlpi_addr + st[i].st_value;
+        t[n].n = str + st[i].st_name;
+        n++;
     }
-    qsort(syms, nsyms, sizeof(Sym), sym_cmp);
+    qsort(t, n, sizeof(Sym), sym_cmp);
+    if (is_main) { syms = t; nsyms = n; }
+    if (L) { L->syms = t; L->nsyms = n; }
     return 0;
+}
+static const char *find_sym(const Sym *t, int n, uintptr_t a) {
+    int lo = 0, hi = n - 1, f = -1;
+    while (lo <= hi) { int m = (lo + hi) / 2; if (t[m].a <= a) { f = m; lo = m + 1; } else hi = m - 1; }
+    return f >= 0 ? t[f].n : NULL;
 }
 static void load_syms(void) {
     static int done;
@@ -214,21 +227,32 @@ static void load_syms(void) {
     dl_iterate_phdr(phdr_cb, NULL);
     rt_log("perfilador: %d funciones en libmain, %d librerías", nsyms, nlibs);
 }
-/* nombre corto de una dirección: función de libmain, o nombre de la librería */
-static void sym_of(uintptr_t a, char *out, size_t n, int *in_main) {
+/* nombre corto de una dirección: función de libmain, "librería:función" o nombre de la librería.
+ * *lib (si no es NULL) recibe el nombre de la librería ("juego" para libmain). */
+static void sym_of2(uintptr_t a, char *out, size_t n, int *in_main, const char **lib) {
     *in_main = 0;
+    if (lib) *lib = "?";
     if (a >= main_lo && a < main_hi && nsyms) {
-        int lo = 0, hi = nsyms - 1, f = -1;
-        while (lo <= hi) { int m = (lo + hi) / 2; if (syms[m].a <= a) { f = m; lo = m + 1; } else hi = m - 1; }
+        const char *s = find_sym(syms, nsyms, a);
         *in_main = 1;
-        if (f >= 0) snprintf(out, n, "%s", syms[f].n); else snprintf(out, n, "libmain?");
+        if (lib) *lib = "juego";
+        snprintf(out, n, "%s", s ? s : "libmain?");
         return;
     }
-    for (int i = 0; i < nlibs; i++) if (a >= libs_r[i].lo && a < libs_r[i].hi) { snprintf(out, n, "%s", libs_r[i].name); return; }
+    for (int i = 0; i < nlibs; i++) if (a >= libs_r[i].lo && a < libs_r[i].hi) {
+        if (lib) *lib = libs_r[i].name;
+        const char *s = libs_r[i].nsyms ? find_sym(libs_r[i].syms, libs_r[i].nsyms, a) : NULL;
+        char shortn[16];
+        snprintf(shortn, sizeof shortn, "%s", libs_r[i].name);
+        char *dot = strstr(shortn, ".so"); if (dot) *dot = 0;
+        if (s) snprintf(out, n, "%s:%s", shortn, s); else snprintf(out, n, "%s", libs_r[i].name);
+        return;
+    }
     snprintf(out, n, "?");
 }
+static void sym_of(uintptr_t a, char *out, size_t n, int *in_main) { sym_of2(a, out, n, in_main, NULL); }
 
-typedef struct { char name[64]; int n; } Ent;
+typedef struct { char name[96]; int n; } Ent;
 /* tabla hash sencilla para agrupar por nombre */
 #define HSZ 4096
 static int ent_add(Ent *e, int *idx, int ne, int max, const char *name) {
@@ -259,25 +283,26 @@ void nah_prof_report(const char *what) {
     int ns = 0, ng = 0, nl = 0;
     for (int i = 0; i < n; i++) {
         char a[64], b[64]; int ma, mb;
-        sym_of(s_pc[i], a, sizeof a, &ma);
+        const char *lib;
+        sym_of2(s_pc[i], a, sizeof a, &ma, &lib);
         ns = ent_add(self, i1, ns, MAXE, a);
-        /* función del juego responsable: la propia si está en libmain, si no la que llamó (lr) */
+        /* quién la llamó: la propia si está en libmain, si no la del lr (función que llamó, en cualquier librería) */
         if (ma) ng = ent_add(game, i2, ng, MAXE, a);
-        else { sym_of(s_lr[i], b, sizeof b, &mb); ng = ent_add(game, i2, ng, MAXE, mb ? b : a); }
-        nl = ent_add(libs, i3, nl, 64, ma ? "juego" : a);
+        else { sym_of(s_lr[i], b, sizeof b, &mb); char ab[150]; snprintf(ab, sizeof ab, "%s<-%s", a, b); ng = ent_add(game, i2, ng, MAXE, ab); }
+        nl = ent_add(libs, i3, nl, 64, lib);
     }
     qsort(self, ns, sizeof(Ent), ent_cmp);
     qsort(game, ng, sizeof(Ent), ent_cmp);
     qsort(libs, nl, sizeof(Ent), ent_cmp);
-    char line[1400]; int o;
+    char line[2600]; int o;
     o = snprintf(line, sizeof line, "perfil (%s): %d muestras (~%d ms); por librería:", what, n, n);
     for (int i = 0; i < nl && i < 8; i++) o += snprintf(line + o, sizeof line - o, " %s %.0f%%", libs[i].name, 100.0 * libs[i].n / n);
     rt_log("%s", line);
     o = snprintf(line, sizeof line, "perfil (%s) funciones:", what);
-    for (int i = 0; i < ns && i < 20 && o < (int)sizeof line - 100; i++) o += snprintf(line + o, sizeof line - o, " %s %.1f%%,", self[i].name, 100.0 * self[i].n / n);
+    for (int i = 0; i < ns && i < 20 && o < (int)sizeof line - 200; i++) o += snprintf(line + o, sizeof line - o, " %s %.1f%%,", self[i].name, 100.0 * self[i].n / n);
     rt_log("%s", line);
-    o = snprintf(line, sizeof line, "perfil (%s) del juego:", what);
-    for (int i = 0; i < ng && i < 20 && o < (int)sizeof line - 100; i++) o += snprintf(line + o, sizeof line - o, " %s %.1f%%,", game[i].name, 100.0 * game[i].n / n);
+    o = snprintf(line, sizeof line, "perfil (%s) llamadas (función<-quién la llamó):", what);
+    for (int i = 0; i < ng && i < 20 && o < (int)sizeof line - 200; i++) o += snprintf(line + o, sizeof line - o, " %s %.1f%%,", game[i].name, 100.0 * game[i].n / n);
     rt_log("%s", line);
     free(self); free(game); free(libs); free(i1); free(i2); free(i3);
 }
@@ -340,4 +365,48 @@ void nah_load_prof(int on) {
         nah_prof_report("carga del nivel");
         prof_busy = 0;
     }
+}
+
+/* ---------------- ritmo de 60 fps
+ * El juego limita a 60 fps por su cuenta (FPSLimiter::finish -> platform_sleep -> SDL_Delay, en milisegundos
+ * enteros) y además activa el vsync. Con una pantalla de 60 Hz las dos esperas se pisan: el limitador se
+ * despierta justo después de un refresco y el SwapWindow espera al siguiente, así que salen fotogramas de
+ * 33 ms seguidos de otros cortos (bajones aunque la media sea 59 fps). En el perfil eso aparecía como libc
+ * (nanosleep). Con una pantalla de ~60 Hz basta el vsync: se quita la espera del limitador.
+ * Con pantallas de 90/120 Hz se deja el limitador (si no, el juego iría más rápido).
+ * Si el vsync no frenase (fotogramas de menos de 14 ms de media), vuelve el limitador del juego.
+ * Opción NAH_PACE: auto (por defecto), vsync, juego. */
+#include "SDL.h"
+static int pace = -1;            /* 1 = solo vsync (sin espera), 0 = limitador del juego */
+static uint64_t pace_last, pace_skipped;
+static double pace_ema;
+static int pace_n;
+static void pace_decide(void) {
+    const char *e = getenv("NAH_PACE");
+    SDL_DisplayMode m;
+    int hz = 0;
+    if (SDL_GetCurrentDisplayMode(0, &m) == 0) hz = m.refresh_rate;
+    if (e && !strcmp(e, "vsync")) pace = 1;
+    else if (e && !strcmp(e, "juego")) pace = 0;
+    else pace = hz >= 55 && hz <= 65;
+    rt_log("ritmo: pantalla a %d Hz -> %s", hz, pace ? "solo vsync (sin la espera del limitador del juego)" : "limitador del juego");
+}
+void X_SDL_Delay(Cpu *c) {
+    unsigned ms = (unsigned)c->r[7];
+    if (pace < 0) pace_decide();
+    if (pace == 1 && ms < 40) {
+        uint64_t t = us_now();
+        if (pace_last) {
+            double d = (t - pace_last) / 1000.0;
+            if (d > 2 && d < 100) { pace_ema = pace_ema > 0 ? pace_ema * 0.95 + d * 0.05 : d; pace_n++; }
+            if (pace_n > 180 && pace_ema < 14.0) {
+                pace = 0;
+                rt_log("ritmo: el vsync no frena (%.1f ms por fotograma): vuelve el limitador del juego", pace_ema);
+            }
+        }
+        pace_last = t;
+        pace_skipped++;
+        if (pace == 1) return;
+    }
+    SDL_Delay(ms);
 }

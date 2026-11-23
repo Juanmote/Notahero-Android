@@ -265,6 +265,33 @@ static uint64_t call_orig(Cpu *c, uint64_t self) {
     return c->r[0];
 }
 
+/* ---------------- Bunny Lord en la campaña normal / personajes normales en el DLC
+ * Las dos campañas comparten la lista de niveles (Src/LEVELS/SETTINGS.ini: 1..25 normales, 30..32 del DLC).
+ * La pantalla de transición (índice 5, Frames::handle_frame_6_events) mira el número de nivel (valor +0x68 del
+ * objeto de valores globales, Frames+0x6020): si es menor que 30 pide la partida normal (siguiente pantalla
+ * Frames+0x6048 = 3) y si no, la de Bunny Lord (22). Aquí se cambia esa decisión según la opción NAH_SWAP:
+ *   no | bl (Bunny Lord en los niveles normales) | heroes (personajes normales en el DLC) | ambos */
+#define FR_NEXT 0x6048
+static int opt_swap = -1;
+static void swap_campaign(uint64_t self, int fi) {
+    if (opt_swap < 0) {
+        const char *e = getenv("NAH_SWAP");
+        opt_swap = !e ? 0 : !strcmp(e, "bl") ? 1 : !strcmp(e, "heroes") ? 2 : !strcmp(e, "ambos") ? 3 : 0;
+        rt_log("campaña: %s", opt_swap == 1 ? "Bunny Lord en los niveles normales" : opt_swap == 2 ? "personajes normales en el DLC"
+               : opt_swap == 3 ? "cambiadas las dos" : "normal");
+    }
+    if (!opt_swap || fi != 5) return;
+    int next = (int)LD32(self + FR_NEXT);
+    int to = next;
+    if (next == 3 && (opt_swap & 1)) to = 22;
+    else if (next == 22 && (opt_swap & 2)) to = 3;
+    if (to != next) {
+        uint64_t g = LD64(self + 0x6020);
+        ST32(self + FR_NEXT, (uint32_t)to);
+        rt_log("campaña: nivel %.0f en la pantalla de %s", g ? LDF64(g + 0x68) : -1.0, to == 22 ? "Bunny Lord" : "los personajes normales");
+    }
+}
+
 void WR_frame_update(Cpu *c) {
     uint64_t self = c->r[7];
     read_options();
@@ -288,6 +315,7 @@ void WR_frame_update(Cpu *c) {
     if (mono_us() - up.t > 150000) io_log("actualización larga", (int)LD32(self + 0x18), &up);
     apply_cheats(self);
     port_default_controls(self);
+    swap_campaign(self, fi);
     for (int k = 1; k < n && (r & 0xff); k++) {
         if ((int)LD32(self + 0x18) != fi) break;
         clear_once_inputs();

@@ -88,6 +88,10 @@ public class LauncherActivity extends Activity {
     private static final String[] SHOT_NAME = { "L3 y L1", "L3", "L1", "Desactivada" };
     private static final String[] ZOOM_NAME = { "Activado (normal)", "Activado (x1,5)", "Activado (x2)", "Distancia de visión", "Desactivado" };
     private static final String[] ONOFF_NAME = { "No", "Sí" };
+    private static final String[] SWAP_ID = { "no", "bl", "heroes", "ambos" };
+    private static final String[] SWAP_NAME = { "Normal", "Bunny Lord en todo", "Héroes en el DLC", "Cambiadas las dos" };
+    private static final String[] PACE_ID = { "auto", "vsync", "juego" };
+    private static final String[] PACE_NAME = { "Auto", "Solo vsync", "Limitador del juego" };
 
     private File[] candidates() {
         File ext = getExternalFilesDir(null);
@@ -310,12 +314,13 @@ public class LauncherActivity extends Activity {
         play.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launch(); } });
 
         int smallH = Math.round(sh * (wide ? 0.095f : 0.075f));
-        int smallW = Math.round(Math.min(sw * 0.175f, playW * 0.62f));
+        int smallW = Math.round(Math.min(sw * 0.148f, playW * 0.62f));
         mImagen = menuButton("IMAGEN", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openImagen(); } });
         mControles = menuButton("CONTROLES", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openControles(); } });
         mPartida = menuButton("PARTIDA", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openPartida(); } });
         mJuego = menuButton("JUEGO", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openJuego(); } });
         mLogros = menuButton("LOGROS", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openLogros(); } });
+        mSkins = menuButton("SKINS", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openSkins(); } });
 
         options = new LinearLayout(this);
         options.setOrientation(LinearLayout.VERTICAL);
@@ -326,7 +331,7 @@ public class LauncherActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        for (Button bt : new Button[] { mImagen, mControles, mJuego, mLogros, mPartida }) {
+        for (Button bt : new Button[] { mImagen, mControles, mJuego, mSkins, mLogros, mPartida }) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(smallW, smallH);
             lp.setMargins(m / 2, m / 2, m / 2, 0);
             row.addView(bt, lp);
@@ -375,7 +380,7 @@ public class LauncherActivity extends Activity {
     private Button retryButton;
     private LinearLayout panel;
     private FrameLayout sub;
-    private Button mImagen, mControles, mPartida, mJuego, mLogros, subOpener;
+    private Button mImagen, mControles, mPartida, mJuego, mLogros, mSkins, subOpener;
     private Preview preview;
     private ImageView previewView;
     private TextView previewNote;
@@ -546,6 +551,8 @@ public class LauncherActivity extends Activity {
         b.addView(cycler("Invulnerable", "god", ONOFF_ID, ONOFF_NAME, "0"));
         b.addView(cycler("Munición infinita", "ammo", ONOFF_ID, ONOFF_NAME, "0"));
         b.addView(cycler("Captura", "shot", SHOT_ID, SHOT_NAME, "l3"));
+        b.addView(cycler("Campaña", "swap", SWAP_ID, SWAP_NAME, "no"));
+        b.addView(cycler("Ritmo", "pace", PACE_ID, PACE_NAME, "auto"));
         content.addView(a);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
         bl.leftMargin = Math.round(screenH * 0.03f);
@@ -553,13 +560,21 @@ public class LauncherActivity extends Activity {
         LinearLayout all = column();
         all.addView(content);
         TextView note = new TextView(this);
-        note.setText("Zoom: stick derecho o R2/L2. Zoom de visión: ajusta el zoom a lo que ven los enemigos. Captura: se guarda en NotAHero/Capturas.\nMando de serie: Y disparo, B deslizar, A lanzar, X recargar, L1 cámara lenta (R1 queda libre para el zoom). Si pones la captura en L1, cambia la cámara lenta en las opciones del juego.");
+        note.setText("Zoom: stick derecho o R2/L2. Zoom de visión: ajusta el zoom a lo que ven los enemigos. Captura: se guarda en NotAHero/Capturas.\nMando de serie: Y disparo, B deslizar, A lanzar, X recargar, L1 cámara lenta (R1 queda libre para el zoom). Si pones la captura en L1, cambia la cámara lenta en las opciones del juego.\nCampaña: juega los niveles normales con Bunny Lord y/o los del DLC con los demás personajes. Ritmo: Auto quita la espera del juego en pantallas de 60 Hz (menos tirones).");
         note.setTextColor(Color.rgb(220, 200, 230));
         note.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.026f);
         note.setGravity(Gravity.CENTER);
         note.setPadding(0, screenH / 60, 0, 0);
         all.addView(note, new LinearLayout.LayoutParams(Math.round(btnW * 2.1f), -2));
         openPanel("JUEGO", all, mJuego);
+    }
+
+    private int skinChar;
+    private void openSkins() {
+        SkinEditor ed = new SkinEditor(this, prefs, game, screenH, btnH, btnW);
+        View v = ed.build(skinChar);
+        openPanel("SKINS", v, mSkins);
+        if (ed.firstFocus() != null) ed.firstFocus().requestFocus();
     }
 
     /* lista de logros: desbloqueados en amarillo con la fecha, el resto en gris */
@@ -743,6 +758,9 @@ public class LauncherActivity extends Activity {
                 i.putExtra("shot", prefs.getString("shot", "l3"));
                 i.putExtra("diff", prefs.getString("diff", "normal"));
                 i.putExtra("profile", prefs.getString("profile", "principal"));
+                i.putExtra("swap", prefs.getString("swap", "no"));
+                i.putExtra("pace", prefs.getString("pace", "auto"));
+                SkinEditor.writeFile(LauncherActivity.this, prefs);
                 startActivity(i);
                 finish();
             } });
