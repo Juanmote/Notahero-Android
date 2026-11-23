@@ -32,6 +32,7 @@ final class SkinEditor {
     private final SharedPreferences prefs;
     private final File game;
     private final int screenH, btnH, btnW;
+    private final int eh;               /* alto "útil": en pantallas casi cuadradas (8:7) se reduce para que quepa a lo ancho */
     private int ch;                     /* personaje elegido */
     private int slot = -1;              /* color que se está cambiando (-1 = ninguno) */
     private ImageView preview;
@@ -41,8 +42,9 @@ final class SkinEditor {
     private TextView hint;
     private int[] sprite; private int sw, shh;   /* imagen de muestra original (ARGB) */
 
-    SkinEditor(Activity a, SharedPreferences p, File gameDir, int screenH, int btnH, int btnW) {
+    SkinEditor(Activity a, SharedPreferences p, File gameDir, int screenW, int screenH, int btnH, int btnW) {
         act = a; prefs = p; game = gameDir; this.screenH = screenH; this.btnH = btnH; this.btnW = btnW;
+        eh = Math.round(Math.min(screenH, screenW / 1.5f));
     }
 
     /* ---------- datos: colores cambiados de un personaje */
@@ -107,7 +109,16 @@ final class SkinEditor {
             sprite = new int[w * hh];
             for (int i = 0; i < w * hh; i++)
                 sprite[i] = (raw[i * 4 + 3] & 0xff) << 24 | (raw[i * 4] & 0xff) << 16 | (raw[i * 4 + 1] & 0xff) << 8 | (raw[i * 4 + 2] & 0xff);
-            sw = w; shh = hh;
+            /* recorte a lo que tiene dibujo, para que el personaje salga centrado */
+            int x0 = w, y0 = hh, x1 = -1, y1 = -1;
+            for (int y = 0; y < hh; y++) for (int x = 0; x < w; x++) if ((sprite[y * w + x] >>> 24) != 0) {
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+            if (x1 < 0) { sw = w; shh = hh; return; }
+            int cw = x1 - x0 + 1, chh = y1 - y0 + 1;
+            int[] cut = new int[cw * chh];
+            for (int y = 0; y < chh; y++) System.arraycopy(sprite, (y + y0) * w + x0, cut, y * cw, cw);
+            sprite = cut; sw = cw; shh = chh;
         } catch (Exception e) { sprite = null; }
     }
     private static int le32(RandomAccessFile f) throws java.io.IOException {
@@ -141,7 +152,7 @@ final class SkinEditor {
             out[i] = (p & 0xff000000) | r << 16 | g << 8 | b;
         }
         /* ampliado con píxeles duros */
-        int sc = Math.max(1, Math.min(Math.round(screenH * 0.42f) / shh, Math.round(screenH * 0.6f) / sw));
+        int sc = Math.max(1, Math.min(Math.round(eh * 0.40f) / shh, Math.round(eh * 0.55f) / sw));
         Bitmap bm = Bitmap.createBitmap(sw * sc, shh * sc, Bitmap.Config.ARGB_8888);
         int[] row = new int[sw * sc];
         for (int y = 0; y < shh; y++) {
@@ -171,16 +182,16 @@ final class SkinEditor {
             if (code == KeyEvent.KEYCODE_DPAD_LEFT) { setChar((ch + SkinData.ID.length - 1) % SkinData.ID.length); return true; }
             return false;
         } });
-        left.addView(charBtn, new LinearLayout.LayoutParams(btnW, btnH));
+        left.addView(charBtn, new LinearLayout.LayoutParams(Math.min(btnW, Math.round(eh * 0.53f)), btnH));
         preview = new ImageView(act);
         preview.setScaleType(ImageView.ScaleType.CENTER);
         GradientDrawable fr = new GradientDrawable();
         fr.setColor(Color.rgb(40, 40, 48));
-        fr.setStroke(Math.max(2, screenH / 300), Color.rgb(150, 30, 166));
+        fr.setStroke(Math.max(2, eh / 300), Color.rgb(150, 30, 166));
         preview.setBackground(fr);
-        int pv = Math.round(screenH * 0.46f);
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Math.round(pv * 1.3f), pv);
-        pl.topMargin = screenH / 80;
+        int pv = Math.round(eh * 0.46f);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Math.round(pv * 1.15f), pv);
+        pl.topMargin = eh / 80;
         left.addView(preview, pl);
         all.addView(left);
 
@@ -190,12 +201,12 @@ final class SkinEditor {
         right.setGravity(Gravity.CENTER_HORIZONTAL);
         hint = new TextView(act);
         hint.setTextColor(Color.rgb(220, 200, 230));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.03f);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_PX, eh * 0.032f);
         hint.setGravity(Gravity.CENTER);
         right.addView(hint, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout grid = new LinearLayout(act);
         grid.setOrientation(LinearLayout.VERTICAL);
-        int ss = Math.round(screenH * 0.09f);
+        int ss = Math.round(eh * 0.085f);
         for (int r = 0; r < 2; r++) {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -224,11 +235,28 @@ final class SkinEditor {
             closeChooser();
             refresh();
         } });
-        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(btnW, btnH);
-        rl.topMargin = screenH / 60;
+        int bw = Math.min(btnW, Math.round(eh * 0.62f));
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(bw, btnH);
+        rl.topMargin = eh / 60;
         right.addView(reset, rl);
+        /* exportar / importar: archivos .skin en NotAHero/Skins */
+        LinearLayout io = new LinearLayout(act);
+        io.setOrientation(LinearLayout.HORIZONTAL);
+        Button exp = new BunnyButton(act, false, btnH);
+        exp.setTextSize(TypedValue.COMPLEX_UNIT_PX, btnH * 0.22f);
+        exp.setText("Exportar");
+        exp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { exportSkin(); } });
+        Button imp = new BunnyButton(act, false, btnH);
+        imp.setTextSize(TypedValue.COMPLEX_UNIT_PX, btnH * 0.22f);
+        imp.setText("Importar");
+        imp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openImport(); } });
+        io.addView(exp, new LinearLayout.LayoutParams(bw / 2, btnH));
+        io.addView(imp, new LinearLayout.LayoutParams(bw / 2, btnH));
+        LinearLayout.LayoutParams iol = new LinearLayout.LayoutParams(-2, -2);
+        iol.topMargin = eh / 100;
+        right.addView(io, iol);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
-        rlp.leftMargin = Math.round(screenH * 0.04f);
+        rlp.leftMargin = Math.round(eh * 0.04f);
         all.addView(right, rlp);
         setChar(ch);
         return all;
@@ -276,7 +304,7 @@ final class SkinEditor {
     private void openChooser(int idx) {
         slot = idx;
         chooser.removeAllViews();
-        int ss = Math.round(screenH * 0.062f);
+        int ss = Math.round(eh * 0.058f);
         int[] pal = SkinData.PALETTE[ch];
         hint.setText("Nuevo color (el primero es el original)");
         for (int r = 0; r < 4; r++) {
@@ -314,5 +342,90 @@ final class SkinEditor {
         closeChooser();
         refresh();
         swatches[s].requestFocus();
+    }
+
+    /* ---------- exportar / importar (como en Outfoxies): un archivo de texto por skin
+     *   NOTAHERO-SKIN 1
+     *   PERSONAJE STANLEY
+     *   COLORES 804000=ff0000 00ff80=0000ff ...
+     * Se guardan en NotAHero/Skins (o en Skins de la carpeta de la app si no hay carpeta del juego). */
+    private File skinDir() {
+        File d = game != null ? new File(game, "Skins") : new File(act.getExternalFilesDir(null), "Skins");
+        d.mkdirs();
+        return d;
+    }
+    private void toast(String t) { android.widget.Toast.makeText(act, t, android.widget.Toast.LENGTH_LONG).show(); }
+    private void exportSkin() {
+        String cols = prefs.getString("skin_" + SkinData.ID[ch], "").trim();
+        if (cols.length() == 0) { toast(SkinData.NAME[ch] + " tiene los colores originales: no hay nada que exportar"); return; }
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date());
+        File f = new File(skinDir(), SkinData.NAME[ch].replace(" ", "") + "_" + stamp + ".skin");
+        try {
+            FileOutputStream o = new FileOutputStream(f);
+            o.write(("NOTAHERO-SKIN 1\nPERSONAJE " + SkinData.ID[ch] + "\nCOLORES " + cols + "\n").getBytes("UTF-8"));
+            o.close();
+            toast("Skin guardada en " + f.getParentFile().getName() + "/" + f.getName());
+        } catch (Exception e) { toast("No se pudo guardar la skin: " + e.getMessage()); }
+    }
+    /* lee un .skin: {índice del personaje, colores} o null */
+    private static Object[] readSkin(File f) {
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
+            String line, id = null, cols = null;
+            while ((line = r.readLine()) != null) {
+                line = line.trim();
+                if (line.startsWith("PERSONAJE ")) id = line.substring(10).trim().toUpperCase();
+                else if (line.startsWith("COLORES ")) cols = line.substring(8).trim();
+            }
+            r.close();
+            if (id == null || cols == null) return null;
+            for (int i = 0; i < SkinData.ID.length; i++) if (SkinData.ID[i].equals(id)) return new Object[] { i, cols };
+        } catch (Exception e) { }
+        return null;
+    }
+    /* lista de archivos .skin en el sitio de la tabla de colores; primero los del personaje elegido */
+    private void openImport() {
+        closeChooser();
+        File[] fs = skinDir().listFiles();
+        java.util.ArrayList<File> mine = new java.util.ArrayList<>(), rest = new java.util.ArrayList<>();
+        if (fs != null) {
+            java.util.Arrays.sort(fs, new java.util.Comparator<File>() { public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); } });
+            for (File f : fs) {
+                if (!f.getName().toLowerCase().endsWith(".skin")) continue;
+                Object[] k = readSkin(f);
+                if (k == null) continue;
+                if ((Integer) k[0] == ch) mine.add(f); else rest.add(f);
+            }
+        }
+        mine.addAll(rest);
+        if (mine.isEmpty()) { toast("No hay archivos .skin en NotAHero/Skins"); return; }
+        hint.setText("Elige una skin para importar");
+        android.widget.ScrollView sv = new android.widget.ScrollView(act);
+        LinearLayout list = new LinearLayout(act);
+        list.setOrientation(LinearLayout.VERTICAL);
+        int bh = Math.round(btnH * 0.8f), bw = Math.min(btnW, Math.round(eh * 0.62f));
+        Button first = null;
+        for (final File f : mine) {
+            final Object[] k = readSkin(f);
+            Button b = new BunnyButton(act, false, bh);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_PX, bh * 0.22f);
+            String n = f.getName(); n = n.substring(0, n.length() - 5);
+            b.setText(SkinData.NAME[(Integer) k[0]] + ": " + n);
+            b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                int c = (Integer) k[0];
+                prefs.edit().putString("skin_" + SkinData.ID[c], (String) k[1]).apply();
+                writeFile(act, prefs);
+                toast("Skin importada para " + SkinData.NAME[c]);
+                setChar(c);
+                charBtn.requestFocus();
+            } });
+            list.addView(b, new LinearLayout.LayoutParams(bw, bh));
+            if (first == null) first = b;
+        }
+        sv.addView(list);
+        chooser.removeAllViews();
+        chooser.addView(sv, new LinearLayout.LayoutParams(-2, Math.min(mine.size(), 4) * bh));
+        chooser.setVisibility(View.VISIBLE);
+        if (first != null) first.requestFocus();
     }
 }

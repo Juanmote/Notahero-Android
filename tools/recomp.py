@@ -629,6 +629,7 @@ WRAPS = {
     0x611df0: 'WR_zlib_decode',          # stbi_zlib_decode_buffer: imágenes de Assets.dat -> zlib nativo (rt/perf.c)
     0x612720: 'WR_upload_texture',       # Image::upload_texture: solo se mide el tiempo (rt/perf.c)
     0x614000: 'WR_image_load',           # Image::load: colores de las skins de los personajes (rt/skins.c)
+    0x5ae420: 'WR_create_creds',         # create_creds_358: cada línea de los créditos con sus propios valores (rt/gameplay.c)
 }
 
 def gen_function(entry):

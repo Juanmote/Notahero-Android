@@ -88,8 +88,8 @@ public class LauncherActivity extends Activity {
     private static final String[] SHOT_NAME = { "L3 y L1", "L3", "L1", "Desactivada" };
     private static final String[] ZOOM_NAME = { "Activado (normal)", "Activado (x1,5)", "Activado (x2)", "Distancia de visión", "Desactivado" };
     private static final String[] ONOFF_NAME = { "No", "Sí" };
-    private static final String[] SWAP_ID = { "no", "bl", "heroes", "ambos" };
-    private static final String[] SWAP_NAME = { "Normal", "Bunny Lord en todo", "Héroes en el DLC", "Cambiadas las dos" };
+    private static final String[] SWAP_ID = { "no", "si" };
+    private static final String[] SWAP_NAME = { "Original", "Bunny Lord y héroes mezclados" };
     private static final String[] PACE_ID = { "auto", "vsync", "juego" };
     private static final String[] PACE_NAME = { "Auto", "Solo vsync", "Limitador del juego" };
 
@@ -314,13 +314,14 @@ public class LauncherActivity extends Activity {
         play.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launch(); } });
 
         int smallH = Math.round(sh * (wide ? 0.095f : 0.075f));
-        int smallW = Math.round(Math.min(sw * 0.148f, playW * 0.62f));
+        int smallW = Math.round(Math.min(sw * 0.128f, playW * 0.62f));
         mImagen = menuButton("IMAGEN", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openImagen(); } });
         mControles = menuButton("CONTROLES", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openControles(); } });
         mPartida = menuButton("PARTIDA", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openPartida(); } });
         mJuego = menuButton("JUEGO", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openJuego(); } });
         mLogros = menuButton("LOGROS", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openLogros(); } });
         mSkins = menuButton("SKINS", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openSkins(); } });
+        mCreditos = menuButton("CRÉDITOS", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openCreditos(); } });
 
         options = new LinearLayout(this);
         options.setOrientation(LinearLayout.VERTICAL);
@@ -331,7 +332,7 @@ public class LauncherActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        for (Button bt : new Button[] { mImagen, mControles, mJuego, mSkins, mLogros, mPartida }) {
+        for (Button bt : new Button[] { mImagen, mControles, mJuego, mSkins, mLogros, mPartida, mCreditos }) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(smallW, smallH);
             lp.setMargins(m / 2, m / 2, m / 2, 0);
             row.addView(bt, lp);
@@ -380,7 +381,7 @@ public class LauncherActivity extends Activity {
     private Button retryButton;
     private LinearLayout panel;
     private FrameLayout sub;
-    private Button mImagen, mControles, mPartida, mJuego, mLogros, mSkins, subOpener;
+    private Button mImagen, mControles, mPartida, mJuego, mLogros, mSkins, mCreditos, subOpener;
     private Preview preview;
     private ImageView previewView;
     private TextView previewNote;
@@ -560,7 +561,7 @@ public class LauncherActivity extends Activity {
         LinearLayout all = column();
         all.addView(content);
         TextView note = new TextView(this);
-        note.setText("Zoom: stick derecho o R2/L2. Zoom de visión: ajusta el zoom a lo que ven los enemigos. Captura: se guarda en NotAHero/Capturas.\nMando de serie: Y disparo, B deslizar, A lanzar, X recargar, L1 cámara lenta (R1 queda libre para el zoom). Si pones la captura en L1, cambia la cámara lenta en las opciones del juego.\nCampaña: juega los niveles normales con Bunny Lord y/o los del DLC con los demás personajes. Ritmo: Auto quita la espera del juego en pantallas de 60 Hz (menos tirones).");
+        note.setText("Zoom: stick derecho o R2/L2. Zoom de visión: ajusta el zoom a lo que ven los enemigos. Captura: se guarda en NotAHero/Capturas.\nMando de serie: Y disparo, B deslizar, A lanzar, X recargar, L1 cámara lenta (R1 queda libre para el zoom). Si pones la captura en L1, cambia la cámara lenta en las opciones del juego.\nCampaña mezclada: Bunny Lord aparece en la selección de personaje (pasa del último al primero) y los niveles del DLC también pasan por la selección. Ritmo: Auto quita la espera del juego en pantallas de 60 Hz (menos tirones).");
         note.setTextColor(Color.rgb(220, 200, 230));
         note.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.026f);
         note.setGravity(Gravity.CENTER);
@@ -569,9 +570,53 @@ public class LauncherActivity extends Activity {
         openPanel("JUEGO", all, mJuego);
     }
 
+    /* créditos: el juego, su editora y el port */
+    private void openCreditos() {
+        LinearLayout all = column();
+        String[][] lines = {
+            { "NOT A HERO", "" },
+            { "Desarrollado por", "Roll7" },
+            { "Editado por", "Devolver Digital" },
+            { "Motor de la versión de Linux (Chowdren)", "Mathias Kaerlev" },
+            { "Port nativo para Android", "-Ported by Juanmote-" },
+            { "Bibliotecas", "SDL2 · gl4es · OpenAL Soft · zlib" },
+        };
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        LinearLayout list = column();
+        for (String[] l : lines) {
+            TextView a = new TextView(this);
+            a.setText(l[0]);
+            a.setGravity(Gravity.CENTER);
+            a.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+            boolean head = l[1].length() == 0;
+            a.setTextColor(head ? Color.WHITE : Color.rgb(255, 230, 0));
+            a.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * (head ? 0.05f : 0.028f));
+            a.setPadding(0, screenH / 60, 0, 0);
+            list.addView(a, new LinearLayout.LayoutParams(-1, -2));
+            if (head) continue;
+            TextView b = new TextView(this);
+            b.setText(l[1]);
+            b.setGravity(Gravity.CENTER);
+            b.setTextColor(Color.WHITE);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * (l[1].startsWith("-Ported") ? 0.045f : 0.036f));
+            list.addView(b, new LinearLayout.LayoutParams(-1, -2));
+        }
+        TextView n = new TextView(this);
+        n.setText("Not a Hero © Roll7 / Devolver Digital. Este port no incluye archivos del juego: necesita tu copia de Steam (versión de Linux).");
+        n.setTextColor(Color.rgb(220, 200, 230));
+        n.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.024f);
+        n.setGravity(Gravity.CENTER);
+        n.setPadding(0, screenH / 40, 0, 0);
+        list.addView(n, new LinearLayout.LayoutParams(-1, -2));
+        sv.addView(list);
+        int w = Math.round(Math.min(screenW * 0.8f, screenH * 1.1f));
+        all.addView(sv, new LinearLayout.LayoutParams(w, Math.round(screenH * 0.55f)));
+        openPanel("CRÉDITOS", all, mCreditos);
+    }
+
     private int skinChar;
     private void openSkins() {
-        SkinEditor ed = new SkinEditor(this, prefs, game, screenH, btnH, btnW);
+        SkinEditor ed = new SkinEditor(this, prefs, game, screenW, screenH, btnH, btnW);
         View v = ed.build(skinChar);
         openPanel("SKINS", v, mSkins);
         if (ed.firstFocus() != null) ed.firstFocus().requestFocus();
@@ -758,7 +803,7 @@ public class LauncherActivity extends Activity {
                 i.putExtra("shot", prefs.getString("shot", "l3"));
                 i.putExtra("diff", prefs.getString("diff", "normal"));
                 i.putExtra("profile", prefs.getString("profile", "principal"));
-                i.putExtra("swap", prefs.getString("swap", "no"));
+                i.putExtra("swap", "si".equals(prefs.getString("swap", "no")) ? "si" : "no");
                 i.putExtra("pace", prefs.getString("pace", "auto"));
                 SkinEditor.writeFile(LauncherActivity.this, prefs);
                 startActivity(i);
