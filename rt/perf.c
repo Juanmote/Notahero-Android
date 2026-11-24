@@ -117,20 +117,39 @@ static int lazy_on(void) {
  * Ahora, cuando el juego borra la textura de una imagen de Assets.dat, no se borra: se guarda por su número de
  * imagen. Si luego se vuelve a subir esa misma imagen (mismo número y tamaño), se reutiliza la textura y se hace
  * todo lo demás igual que el original (máscara de colisiones, nombre, parámetros, liberar los píxeles); solo se
- * ahorra el glTexImage2D. Hasta NAH_TEXCACHE_MB megas (256 de serie); al pasarse, se borra de verdad. */
+ * ahorra el glTexImage2D. Hasta NAH_TEXCACHE_MB megas (320 de serie); al pasarse, se borra de verdad. */
 #define TEXMAP_MAX (1 << 20)
 #define IDS_MAX 32768
 static uint32_t *tex_img;      /* textura -> (número de imagen + 1) si es de una imagen de archivo */
 static uint32_t *tex_bytes;    /* textura -> bytes en la GPU */
 static GLuint_ *cache_by_id;   /* número de imagen -> textura guardada (0 = ninguna) */
 static int cache_state = -1;
-static uint64_t cache_bytes, cache_cap, cache_hits, cache_miss, cache_kept, cache_real_del;
+static uint64_t cache_bytes, cache_cap, cache_hits, cache_miss, cache_kept, cache_real_del, cache_evicted;
+/* orden de llegada a la caché: cuando se llena se descarta lo más antiguo (se queda lo del último nivel) */
+#define FIFO_N (1 << 16)
+static uint16_t fifo_id[FIFO_N];
+static GLuint_ fifo_tex[FIFO_N];
+static unsigned fifo_head, fifo_tail;
+
+static void cache_evict_until(uint64_t need) {
+    while (cache_bytes + need > cache_cap && fifo_head != fifo_tail) {
+        unsigned k = fifo_head++ & (FIFO_N - 1);
+        unsigned id = fifo_id[k];
+        GLuint_ t = fifo_tex[k];
+        if (cache_by_id[id] == t && t) {
+            cache_by_id[id] = 0;
+            cache_bytes -= tex_bytes[t];
+            h_del(1, &t);
+            cache_evicted++;
+        }
+    }
+}
 
 static int cache_on(void) {
     if (cache_state >= 0) return cache_state;
     gl_syms();
     const char *e = getenv("NAH_TEXCACHE_MB");
-    long mb = e ? atol(e) : 256;
+    long mb = e ? atol(e) : 320;
     cache_cap = (uint64_t)(mb > 0 ? mb : 0) << 20;
     cache_state = cache_cap && h_bind && h_del && h_gen && h_texparam;
     if (cache_state) {
@@ -145,9 +164,9 @@ static int cache_on(void) {
 
 void nah_texcache_report(void) {
     if (cache_state <= 0) return;
-    rt_log("texturas: caché %llu reutilizadas, %llu subidas, %llu guardadas (%llu MB), %llu borradas de verdad",
+    rt_log("texturas: caché %llu reutilizadas, %llu subidas, %llu guardadas (%llu MB ahora), %llu descartadas por espacio, %llu borradas de verdad",
            (unsigned long long)cache_hits, (unsigned long long)cache_miss, (unsigned long long)cache_kept,
-           (unsigned long long)(cache_bytes >> 20), (unsigned long long)cache_real_del);
+           (unsigned long long)(cache_bytes >> 20), (unsigned long long)cache_evicted, (unsigned long long)cache_real_del);
 }
 
 /* misma máscara de colisiones que el original: palabra de 32 bits por cada 32 píxeles, bit = alfa != 0 */
@@ -168,7 +187,7 @@ static uint32_t *make_mask(const unsigned char *px, int n) {
 /* intenta subir la imagen reutilizando una textura guardada; 1 si lo ha hecho */
 static int upload_from_cache(Cpu *c, uint64_t im, uint64_t data) {
     uint16_t flags = LD16(im + 2);
-    if (!(flags & 2)) return 0;                    /* solo imágenes de Assets.dat */
+    if (!(flags & 4)) return 0;                    /* solo imágenes internas de Assets.dat (get_internal_image: flags 1|4) */
     unsigned id = LD16(im);
     if (id >= IDS_MAX) return 0;
     int w = (int16_t)LD16(im + 0xc), h = (int16_t)LD16(im + 0xe);
@@ -206,7 +225,7 @@ void WR_upload_part(Cpu *c) {
         c->r[4] += 8;
         GLuint_ nt = LD32(im + 0x10);
         if (nt && nt < TEXMAP_MAX) {
-            tex_img[nt] = (flags & 2) && id < IDS_MAX ? id + 1 : 0;
+            tex_img[nt] = (flags & 4) && id < IDS_MAX ? id + 1 : 0;
             tex_bytes[nt] = (uint32_t)w * (uint32_t)h * 4u;
         }
         cache_miss++;
@@ -291,11 +310,16 @@ void X_glDeleteTextures(Cpu *c) {
             if (t && t < TEXMAP_MAX && tex_img[t]) {
                 unsigned id = tex_img[t] - 1;
                 tex_img[t] = 0;
-                if (!cache_by_id[id] && cache_bytes + tex_bytes[t] <= cache_cap) {
-                    cache_by_id[id] = t;
-                    cache_bytes += tex_bytes[t];
-                    cache_kept++;
-                    continue;
+                if (!cache_by_id[id] && tex_bytes[t] <= cache_cap) {
+                    cache_evict_until(tex_bytes[t]);
+                    if (cache_bytes + tex_bytes[t] <= cache_cap && fifo_tail - fifo_head < FIFO_N) {
+                        cache_by_id[id] = t;
+                        cache_bytes += tex_bytes[t];
+                        unsigned k = fifo_tail++ & (FIFO_N - 1);
+                        fifo_id[k] = (uint16_t)id; fifo_tex[k] = t;
+                        cache_kept++;
+                        continue;
+                    }
                 }
             }
             if (real) real[nr++] = t;
