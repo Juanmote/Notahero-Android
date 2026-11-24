@@ -40,7 +40,7 @@ import java.util.Locale;
 /* Comprueba permisos y archivos del juego (versión Linux de Steam) y deja elegir opciones antes de jugar */
 public class LauncherActivity extends Activity {
     private TextView info;
-    private LinearLayout options;
+    private FrameLayout options;
     private Button play;
     private boolean loading;
     private SharedPreferences prefs;
@@ -232,6 +232,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == PICK_PDF) { if (res == RESULT_OK && data != null && data.getData() != null) importPdf(data.getData()); return; }
         if (req != PICK_SAVE || res != RESULT_OK || data == null || data.getData() == null) return;
         try {
             /* se comprueba que es una partida de Not a Hero antes de tocar nada */
@@ -297,50 +298,67 @@ public class LauncherActivity extends Activity {
         if (id != 0) bg.setImageResource(id);
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
 
-        /* menú principal: JUGAR grande y centrado abajo (bajo el logo) y debajo IMAGEN, CONTROLES y PARTIDA.
-         * Cada uno abre su panel de opciones encima del fondo. */
+        /* menú principal (v0.22): se coloca sobre el fondo en coordenadas de la imagen, para que no tape el logo
+         * en ninguna proporción. Panorámica: botones en dos columnas a los lados del dibujo, JUGAR bajo el logo y el
+         * rótulo a la derecha del logo. 4:3 y 8:7: JUGAR bajo el logo, dos filas de cuatro botones debajo y el rótulo
+         * en la esquina de arriba a la derecha. */
         screenH = sh;
         int m = Math.round(sh * 0.025f);
         btnH = Math.round(sh * (wide ? 0.1f : 0.075f));
         btnW = Math.round(Math.min(sw * 0.3f, sh * 0.62f));
+        float[] img = wide ? new float[] { 1920, 1080 } : ratio >= 1.24f ? new float[] { 1600, 1200 } : new float[] { 1600, 1400 };
+        float sc = Math.min(sw / img[0], sh / img[1]);
+        float ox = (sw - img[0] * sc) / 2, oy = (sh - img[1] * sc) / 2;
 
-        int playH = Math.round(sh * (wide ? 0.15f : 0.12f));
-        int playW = Math.round(Math.min(sw * 0.34f, sh * 0.62f));
-        play = new BunnyButton(this, true, playH);
+        play = new BunnyButton(this, true, 10);
         play.setText("JUGAR");
-        play.setTextSize(TypedValue.COMPLEX_UNIT_PX, playH * 0.36f);
         play.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launch(); } });
 
-        int smallH = Math.round(sh * (wide ? 0.095f : 0.075f));
-        int smallW = Math.round(Math.min(sw * 0.128f, playW * 0.62f));
-        mImagen = menuButton("IMAGEN", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openImagen(); } });
-        mControles = menuButton("CONTROLES", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openControles(); } });
-        mPartida = menuButton("PARTIDA", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openPartida(); } });
-        mJuego = menuButton("JUEGO", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openJuego(); } });
-        mLogros = menuButton("LOGROS", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openLogros(); } });
-        mSkins = menuButton("SKINS", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openSkins(); } });
-        mCreditos = menuButton("CRÉDITOS", smallW, smallH, new View.OnClickListener() { public void onClick(View v) { openCreditos(); } });
+        mAjustes = menuButton("AJUSTES", new View.OnClickListener() { public void onClick(View v) { openAjustes(); } });
+        mPartida = menuButton("PARTIDA", new View.OnClickListener() { public void onClick(View v) { openPartida(); } });
+        mSkins = menuButton("SKINS", new View.OnClickListener() { public void onClick(View v) { openSkins(); } });
+        mLogros = menuButton("LOGROS", new View.OnClickListener() { public void onClick(View v) { openLogros(); } });
+        mComic = menuButton("CÓMIC", new View.OnClickListener() { public void onClick(View v) { openExtra(EXTRA_COMIC); } });
+        mArte = menuButton("LIBRO DE ARTE", new View.OnClickListener() { public void onClick(View v) { openExtra(EXTRA_ARTE); } });
+        mCreditos = menuButton("CRÉDITOS", new View.OnClickListener() { public void onClick(View v) { openCreditos(); } });
+        mMusica = menuButton(musicLabel(), new View.OnClickListener() { public void onClick(View v) { toggleMusic(); } });
+        Button[] menu = { mAjustes, mPartida, mSkins, mLogros, mComic, mArte, mCreditos, mMusica };
 
-        options = new LinearLayout(this);
-        options.setOrientation(LinearLayout.VERTICAL);
-        options.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(playW, playH);
-        plp.gravity = Gravity.CENTER_HORIZONTAL;
-        options.addView(play, plp);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        for (Button bt : new Button[] { mImagen, mControles, mJuego, mSkins, mLogros, mPartida, mCreditos }) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(smallW, smallH);
-            lp.setMargins(m / 2, m / 2, m / 2, 0);
-            row.addView(bt, lp);
+        options = new FrameLayout(this);
+        if (wide) {
+            /* columnas laterales: desde el borde de la pantalla hasta donde empieza el dibujo */
+            float colL0 = 0, colL1 = ox + 395 * sc, colR0 = ox + 1525 * sc, colR1 = sw;
+            int cw = Math.round(Math.min(colL1 - colL0, colR1 - colR0) * 0.86f);
+            cw = Math.min(cw, Math.round(sh * 0.42f));
+            int bh = Math.round(sh * 0.1f), gap = Math.round(sh * 0.028f);
+            int top = Math.round(oy + 95 * sc);
+            for (int i = 0; i < 8; i++) {
+                boolean left = i < 4;
+                float cx = left ? (colL0 + colL1) / 2 : (colR0 + colR1) / 2;
+                place(menu[i], Math.round(cx - cw / 2f), top + (i % 4) * (bh + gap), cw, bh);
+            }
+            int pw = Math.round(470 * sc), ph = Math.round(118 * sc);
+            place(play, Math.round(ox + 980 * sc - pw / 2f), Math.round(oy + 918 * sc), pw, ph);
+            stickerAt(ox + 1665 * sc, oy + 800 * sc, 440 * sc, -6);
+        } else {
+            float logoBottom = ratio >= 1.24f ? 815 : 937;
+            float freeTop = oy + (logoBottom + 18) * sc, freeBottom = sh - sh * 0.03f;
+            float hgt = freeBottom - freeTop;
+            int ph = Math.round(hgt * 0.36f), bh = Math.round(hgt * 0.26f), gap = Math.round(hgt * 0.06f);
+            int pw = Math.round(Math.min(sw * 0.42f, ph * 4.2f));
+            place(play, Math.round(sw / 2f - pw / 2f), Math.round(freeTop), pw, ph);
+            int rowW = Math.round(Math.min(sw * 0.96f, img[0] * sc * 0.96f));
+            int g2 = Math.round(sw * 0.012f);
+            int bw = (rowW - 3 * g2) / 4;
+            int x0 = Math.round(sw / 2f - rowW / 2f);
+            for (int i = 0; i < 8; i++) {
+                int r = i / 4, c = i % 4;
+                place(menu[i], x0 + c * (bw + g2), Math.round(freeTop) + ph + gap + r * (bh + gap / 2), bw, bh);
+            }
+            stickerAt(ox + 1370 * sc, oy + 150 * sc, 420 * sc, -7);
         }
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
-        rlp.gravity = Gravity.CENTER_HORIZONTAL;
-        options.addView(row, rlp);
-        FrameLayout.LayoutParams olp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        olp.bottomMargin = Math.round(sh * 0.045f);
-        root.addView(options, olp);
+        root.addView(options, new FrameLayout.LayoutParams(-1, -1));
+        startMusic();
 
         /* capa de los paneles de opciones (oscurece el fondo) */
         sub = new FrameLayout(this);
@@ -379,17 +397,99 @@ public class LauncherActivity extends Activity {
     private Button retryButton;
     private LinearLayout panel;
     private FrameLayout sub;
-    private Button mImagen, mControles, mPartida, mJuego, mLogros, mSkins, mCreditos, subOpener;
+    private Button mImagen, mControles, mPartida, mJuego, mLogros, mSkins, mCreditos, mAjustes, mComic, mArte, mMusica, subOpener;
+    private Runnable backTo;
+    private ImageView sticker;
+    private android.media.MediaPlayer music;
     private Preview preview;
     private ImageView previewView;
     private TextView previewNote;
 
-    private Button menuButton(String t, int w, int h, View.OnClickListener l) {
-        BunnyButton b = new BunnyButton(this, false, h);
+    private Button menuButton(String t, View.OnClickListener l) {
+        BunnyButton b = new BunnyButton(this, false, 10);
         b.setText(t);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_PX, h * 0.3f);
         b.setOnClickListener(l);
         return b;
+    }
+
+    /* coloca un botón en píxeles de pantalla; el dibujo y el texto se ajustan a su alto */
+    private void place(Button b, int x, int y, int w, int h) {
+        if (b instanceof BunnyButton) ((BunnyButton) b).setHeightPx(h);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_PX, h * (b == play ? 0.38f : 0.3f));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h);
+        lp.leftMargin = x;
+        lp.topMargin = y;
+        options.addView(b, lp);
+    }
+
+    /* rótulo «Super Definitive Snazzy Edition · by Juanmote», inclinado y latiendo */
+    private void stickerAt(float cx, float cy, float w, float rot) {
+        int id = getResources().getIdentifier("titulo_snazzy", "drawable", getPackageName());
+        if (id == 0) return;
+        sticker = new ImageView(this);
+        sticker.setImageResource(id);
+        sticker.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int iw = Math.round(w), ih = Math.round(w * 170f / 300f);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(iw, ih);
+        lp.leftMargin = Math.round(cx - iw / 2f);
+        lp.topMargin = Math.round(cy - ih / 2f);
+        sticker.setRotation(rot);
+        options.addView(sticker, 0, lp);
+        android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofPropertyValuesHolder(sticker,
+            android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.06f),
+            android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.06f),
+            android.animation.PropertyValuesHolder.ofFloat("rotation", rot, rot + 2.5f));
+        a.setDuration(400);
+        a.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        a.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        a.start();
+    }
+
+    /* ===== música del launcher («Campaign Trail Fiasco», hecha para el port) ===== */
+    private boolean musicOn() { return prefs.getBoolean("musica", true); }
+    private String musicLabel() { return musicOn() ? "MÚSICA: SÍ" : "MÚSICA: NO"; }
+
+    private void startMusic() {
+        if (!musicOn() || loading) return;
+        try {
+            if (music == null) {
+                int id = getResources().getIdentifier("musica_launcher", "raw", getPackageName());
+                if (id == 0) return;
+                music = android.media.MediaPlayer.create(this, id);
+                if (music == null) return;
+                music.setLooping(true);
+                music.setVolume(0.6f, 0.6f);
+            }
+            if (!music.isPlaying()) music.start();
+        } catch (Exception e) { NotAHeroApp.trace("música: " + e); }
+    }
+
+    private void stopMusic(boolean release) {
+        try {
+            if (music != null) {
+                if (music.isPlaying()) music.pause();
+                if (release) { music.release(); music = null; }
+            }
+        } catch (Exception e) { }
+    }
+
+    private void toggleMusic() {
+        prefs.edit().putBoolean("musica", !musicOn()).apply();
+        mMusica.setText(musicLabel());
+        if (musicOn()) startMusic(); else stopMusic(false);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopMusic(false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        stopMusic(true);
     }
 
     /* ===== paneles de opciones ===== */
@@ -445,6 +545,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void closePanel() {
+        if (backTo != null) { Runnable r = backTo; backTo = null; r.run(); return; }
         sub.setVisibility(View.GONE);
         sub.removeAllViews();
         previewView = null;
@@ -466,6 +567,131 @@ public class LauncherActivity extends Activity {
             return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    /* AJUSTES agrupa IMAGEN, CONTROLES y JUEGO (antes eran tres botones del menú principal) */
+    private void openAjustes() {
+        backTo = null;
+        LinearLayout opts = column();
+        final Runnable back = new Runnable() { public void run() { openAjustes(); } };
+        mImagen = action("IMAGEN", "idioma, filtros, color", new View.OnClickListener() { public void onClick(View v) { backTo = back; openImagen(); } });
+        mControles = action("CONTROLES", "táctiles y vibración", new View.OnClickListener() { public void onClick(View v) { backTo = back; openControles(); } });
+        mJuego = action("JUEGO", "dificultad, zoom, trucos", new View.OnClickListener() { public void onClick(View v) { backTo = back; openJuego(); } });
+        opts.addView(mImagen);
+        opts.addView(mControles);
+        opts.addView(mJuego);
+        openPanel("AJUSTES", opts, mAjustes);
+    }
+
+    /* ===== extras de la edición especial: el cómic y el libro de arte en PDF (cada uno pone el suyo) ===== */
+    private static final int EXTRA_COMIC = 0, EXTRA_ARTE = 1;
+    private static final String[] EXTRA_FILE = { "Comic.pdf", "LibroDeArte.pdf" };
+    private static final String[] EXTRA_TITLE = { "CÓMIC", "LIBRO DE ARTE" };
+    private static final int PICK_PDF = 8;
+    private int pickingExtra;
+
+    private File extraDir() { return new File(Environment.getExternalStorageDirectory(), "NotAHero/Extras"); }
+
+    /* el PDF importado; si no hay, se busca uno en la carpeta del juego (la edición especial de Steam trae el
+     * libro de arte junto al juego) */
+    private File extraFile(int kind) {
+        File f = new File(extraDir(), EXTRA_FILE[kind]);
+        if (f.isFile()) return f;
+        if (game != null) {
+            File found = findPdf(game, kind, 0);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private File findPdf(File dir, int kind, int depth) {
+        File[] l = dir.listFiles();
+        if (l == null || depth > 2) return null;
+        for (File f : l) {
+            String n = f.getName().toLowerCase(Locale.ROOT);
+            if (f.isFile() && n.endsWith(".pdf")) {
+                boolean art = n.contains("art");
+                boolean comic = n.contains("comic") || n.contains("cómic") || n.contains("episod");
+                if ((kind == EXTRA_ARTE && art) || (kind == EXTRA_COMIC && comic)) return f;
+            }
+        }
+        for (File f : l) if (f.isDirectory() && !f.getName().startsWith(".")) { File r = findPdf(f, kind, depth + 1); if (r != null) return r; }
+        return null;
+    }
+
+    private void openExtra(final int kind) {
+        backTo = null;
+        LinearLayout opts = column();
+        final File f = extraFile(kind);
+        TextView note = new TextView(this);
+        if (f != null) {
+            opts.addView(action("LEER", null, new View.OnClickListener() { public void onClick(View v) { readExtra(kind); } }));
+            opts.addView(action("CAMBIAR PDF", "elegir otro archivo", new View.OnClickListener() { public void onClick(View v) { pickPdf(kind); } }));
+            note.setText("Archivo: " + f.getName() + "\n\nL1/R1 o tocar los lados: pasar página. A o doble toque: zoom. "
+                + (kind == EXTRA_COMIC ? "Y: ver una o dos páginas a la vez. " : "") + "B: volver.");
+        } else {
+            opts.addView(action("IMPORTAR PDF", "elegir archivo", new View.OnClickListener() { public void onClick(View v) { pickPdf(kind); } }));
+            note.setText(kind == EXTRA_COMIC
+                ? "Importa el PDF del cómic «Episodio cero» de la edición especial del juego. Se copia en NotAHero/Extras."
+                : "Importa el PDF del libro de arte digital de la edición especial del juego. Se copia en NotAHero/Extras.");
+        }
+        note.setTextColor(Color.rgb(220, 200, 230));
+        note.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.03f);
+        note.setGravity(Gravity.CENTER);
+        note.setPadding(0, screenH / 50, 0, 0);
+        LinearLayout all = column();
+        all.addView(opts);
+        all.addView(note, new LinearLayout.LayoutParams(Math.round(Math.min(screenW * 0.7f, btnW * 2.1f)), -2));
+        openPanel(EXTRA_TITLE[kind], all, kind == EXTRA_COMIC ? mComic : mArte);
+    }
+
+    private void readExtra(int kind) {
+        File f = extraFile(kind);
+        if (f == null) return;
+        Intent i = new Intent(this, PdfActivity.class);
+        i.putExtra("path", f.getAbsolutePath());
+        i.putExtra("title", EXTRA_FILE[kind]);
+        i.putExtra("double", false);
+        startActivity(i);
+    }
+
+    private void pickPdf(int kind) {
+        pickingExtra = kind;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/pdf");
+        try { startActivityForResult(i, PICK_PDF); } catch (Exception e) { toast("No hay selector de archivos."); }
+    }
+
+    private void importPdf(final Uri uri) {
+        final int kind = pickingExtra;
+        toast("Copiando el PDF...");
+        new Thread(new Runnable() { public void run() {
+            String msg;
+            try {
+                InputStream in = getContentResolver().openInputStream(uri);
+                byte[] head = new byte[5];
+                java.io.BufferedInputStream bin = new java.io.BufferedInputStream(in);
+                bin.mark(16);
+                int n = bin.read(head);
+                bin.reset();
+                if (n < 5 || !new String(head, "ISO-8859-1").startsWith("%PDF")) { bin.close(); msg = "Ese archivo no es un PDF."; }
+                else {
+                    File dir = extraDir();
+                    dir.mkdirs();
+                    File tmp = new File(dir, EXTRA_FILE[kind] + ".tmp");
+                    copy(bin, new FileOutputStream(tmp));
+                    File dst = new File(dir, EXTRA_FILE[kind]);
+                    dst.delete();
+                    msg = tmp.renameTo(dst) ? "PDF importado." : "No se pudo guardar el PDF.";
+                }
+            } catch (Exception e) { msg = "No se pudo importar: " + e.getMessage(); }
+            final String fm = msg;
+            runOnUiThread(new Runnable() { public void run() {
+                toast(fm);
+                if (sub.getVisibility() == View.VISIBLE) openExtra(kind);
+            } });
+        } }).start();
     }
 
     private void openImagen() {
@@ -558,7 +784,7 @@ public class LauncherActivity extends Activity {
         LinearLayout all = column();
         all.addView(content);
         TextView note = new TextView(this);
-        note.setText("Zoom: stick derecho o R2/L2. Zoom de visión: ajusta el zoom a lo que ven los enemigos. Captura: se guarda en NotAHero/Capturas.\nMando de serie: Y disparo, B deslizar, A lanzar, X recargar, L1 cámara lenta (R1 queda libre para el zoom). Si pones la captura en L1, cambia la cámara lenta en las opciones del juego.\nCampaña mezclada: Bunny Lord aparece en la selección de personaje (pasa del último al primero) y los niveles del DLC también pasan por la selección. Ritmo: Auto quita la espera del juego en pantallas de 60 Hz (menos tirones).");
+        note.setText("Zoom: stick derecho o R2/L2. Zoom de visión: ajusta el zoom a lo que ven los enemigos. Captura: se guarda en NotAHero/Capturas.\nMando de serie: Y disparo, B deslizar, A lanzar, X recargar, L1 cámara lenta (R1 queda libre para el zoom). Si pones la captura en L1, cambia la cámara lenta en las opciones del juego.\nRitmo: Auto quita la espera del juego en pantallas de 60 Hz (menos tirones).");
         note.setTextColor(Color.rgb(220, 200, 230));
         note.setTextSize(TypedValue.COMPLEX_UNIT_PX, screenH * 0.026f);
         note.setGravity(Gravity.CENTER);
@@ -576,6 +802,8 @@ public class LauncherActivity extends Activity {
             { "Editado por", "Devolver Digital" },
             { "Motor de la versión de Linux (Chowdren)", "Mathias Kaerlev" },
             { "Port nativo para Android", "-Ported by Juanmote-" },
+            { "Super Definitive Snazzy Edition", "rótulo, launcher y música «Campaign Trail Fiasco» hechos para el port" },
+            { "Extras", "cómic «Episodio cero» y libro de arte de la edición especial (traducción del libro de arte para el port)" },
             { "Bibliotecas", "SDL2 · gl4es · OpenAL Soft · zlib" },
         };
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
@@ -709,6 +937,7 @@ public class LauncherActivity extends Activity {
         super.onResume();
         hideBars();
         check();
+        startMusic();
         NotAHeroApp.trace("launcher: visible (" + (panel.getVisibility() == View.VISIBLE ? info.getText().toString().split("\n")[0] : "opciones") + ")");
     }
 
@@ -749,6 +978,7 @@ public class LauncherActivity extends Activity {
     private void launch() {
         if (loading || game == null) return;
         loading = true;
+        stopMusic(true);
         options.setVisibility(View.GONE);
         panel.setVisibility(View.VISIBLE);
         retryButton.setVisibility(View.GONE);

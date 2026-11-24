@@ -14,7 +14,7 @@ import android.widget.Button;
 public class BunnyButton extends Button {
     private final Paint p = new Paint();
     private final boolean big;
-    private final int hpx;
+    private int hpx;
 
     /* hpx: alto del botón en píxeles de pantalla */
     public BunnyButton(Context c, boolean big, int hpx) {
@@ -36,6 +36,15 @@ public class BunnyButton extends Button {
         setFocusable(true);
         setStateListAnimator(null);
         p.setAntiAlias(false);
+    }
+
+    /* alto real del botón (cuando se coloca después de crearlo) */
+    public void setHeightPx(int h) {
+        hpx = h;
+        float u0 = Math.max(2f, hpx / (big ? 16f : 13f));
+        int pad = Math.round(u0 * 2.5f);
+        setPadding(pad * 2, Math.round(u0 * 4.5f), pad * 2, pad);
+        invalidate();
     }
 
     /* tamaño del "píxel" del dibujo */
@@ -70,6 +79,40 @@ public class BunnyButton extends Button {
         p.setColor(dark);
         c.drawRect(u, h - u * 2, w - u, h - u, p);
         super.onDraw(c);
+    }
+
+    /* el texto se encoge si no cabe en el ancho del botón (pantallas 8:7 y 4:3): nunca se corta una palabra */
+    private float baseSize = -1;
+
+    @Override
+    public void setTextSize(int unit, float size) {
+        super.setTextSize(unit, size);
+        baseSize = getTextSize();
+        post(new Runnable() { public void run() { fit(); } });
+    }
+
+    @Override
+    public void setText(CharSequence t, BufferType type) {
+        super.setText(t, type);
+        post(new Runnable() { public void run() { fit(); } });
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        post(new Runnable() { public void run() { fit(); } });
+    }
+
+    private void fit() {
+        int avail = getWidth() - getPaddingLeft() - getPaddingRight();
+        if (avail <= 0 || baseSize <= 0) return;
+        String[] lines = getText().toString().split("\n");
+        android.graphics.Paint pp = new android.graphics.Paint(getPaint());
+        pp.setTextSize(baseSize);
+        float wmax = 0;
+        for (String l : lines) wmax = Math.max(wmax, pp.measureText(l));
+        float sz = wmax > avail ? baseSize * avail / wmax * 0.97f : baseSize;
+        if (Math.abs(sz - getTextSize()) > 0.5f) super.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sz);
     }
 
     @Override

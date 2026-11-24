@@ -1,0 +1,221 @@
+# Traducción al castellano del libro de arte digital de Not a Hero.
+# Claves: id de unidad (art_units.json). "\n" = salto de línea forzado.
+# Marcas: <b> negrita, <i> cursiva, <n> sin cursiva, <s> seminegrita, <w> normal,
+#         <r>N</r> número rojo de referencia al glosario, <c #hex> color.
+# MERGE: varias unidades que se borran y se recomponen juntas en la caja que las une.
+
+T = {
+# --- Portada ---
+"1-2-0": "Not A Hero",
+
+# --- Página 2 ---
+"2-1-0": "VOTA",
+"2-2-0": dict(text="201X", dy=9),
+
+# --- Índice ---
+"3-0-0": "ÍNDICE",
+"3-1-0": "“Votadme y ganaréis un niño gratis”",
+"3-2-0": "— BunnyLord",
+"3-3-0": "Una mirada atrás al futuro\n<w><i>Los inicios del conejo</i></w>",
+"3-4-0": "<b><n>Lo que ha pasado</n></b>\nEl camino recorrido",
+"3-5-0": "La promesa de BunnyLord\n<w><i>El manifiesto</i></w>",
+"3-6-0": "El club de BunnyLord\n<w><i>Los «no tan» héroes</i></w>",
+"3-7-0": "Un videojuego para informar a votantes ignorantes\n<w><i>El prototipo</i></w>",
+"3-8-0": "Os presentamos ISO-SLANT\n<w><i>La revelación</i></w>",
+"3-9-0": "<b><n>ISO-NO-PUEDO</n></b>\nLa «no tan» revelación",
+"3-10-0": "привет от Vodkaville",
+"3-11-0": "Bienvenidos a Bredrin Park",
+"3-12-0": "これは Sushi Central",
+"3-13-0": "Cosas viejas\n<w><i>Lo que se cortó</i></w>",
+"3-14-0": "Vocabuglosario\n<w><i>El idiolecto</i></w>",
+
+# --- Una mirada atrás al futuro ---
+"4-1-0": "<b>Bunnylord viene de un futuro condenado.</b> Todo ha salido mal, y <i>ApfelSoft4000</i>, un superordenador diseñado para preservar la Tierra, ha determinado que el problema principal fue no elegir a un candidato a alcalde decente en 201X. El Consejo Galáctico de la Tierra decide que enviar a Bunnylord al pasado para que salga elegido alcalde es la única forma de salvar la Tierra.",
+"4-2-0": "Por desgracia, los viajes en el tiempo son un poco cabrones. Bunnylord y el Consejo Galáctico han hecho más de 12.000 intentos de volver al pasado y salir elegido. Todos han fracasado.",
+"4-3-0": "De hecho, ApfelSoft4000 solo ha encontrado 2 caminos que aún podrían funcionar:",
+"4-4-0": "Dar calabacines a todo el mundo, o matar el crimen.",
+"4-5-0": "Han optado por matar el crimen.",
+"4-5-1": "Contacto visual",
+"4-6-0": "(y también paradoja)",
+"4-7-0": "UNA MIRADA\nATRÁS AL FUTURO",
+"4-10-0": "Los inicios del conejo",
+
+# --- Lo que ha pasado (infografía) ---
+"5-0-0": "EL TIEMPO VIAJA HACIA DELANTE\nEL TIEMPO VIAJA HACIA ATRÁS",
+"5-1-0": "LO QUE HA\nPASADO",
+"5-2-0": "<b><n><c #26418d>¿MATAR TODO EL CRIMEN?</c></n></b>\nEmpieza la campaña de Bunnylord...",
+"5-3-0": "¿Desregular el\nsector financiero?",
+"5-4-0": "Resolver la fusión fría,\ninstalar un láser espacial\npara fundir el hielo",
+"5-5-0": "¿Hacer que todos\ncuenten sus sentimientos\nen diarios online?",
+"5-6-0": "¿Curar todas\nlas enfermedades?",
+"5-7-0": "Mandar a todos al espacio",
+"5-8-0": "¡Centrarse en energías\nrenovables mediocres!",
+"5-9-0": "¡¡Batidos infinitos!!",
+"5-10-0": "Quitar las nubes.\nMás sol.\nTodos felices.",
+"5-11-0": "¿Desmantelar todas\nlas armas y ejércitos\npor la paz mundial?",
+"5-12-0": "Asegurarse de que todos\ncomen fruta y verdura",
+"5-13-0": "Quitar las nubes.\nMás sol.\nEnseñar a nadar a todos.",
+"5-14-0": "Hacer que los pobres...\n¿no sean pobres?",
+"5-15-0": "¡Resolver la fusión fría!",
+"5-16-0": "El mismo problema, pero\ncon tiburones mutantes\ncomiéndose a todos.",
+"5-17-0": "¡Evacuar la Tierra y mudarse\na colonias en la Luna!",
+"5-18-0": "...lo mismo, pero esta\nvez curar la ceguera.",
+"5-19-0": "¿Prohibir toda la inmigración?",
+"5-20-0": "¡La política del hijo único!",
+"5-20-1": "Jamón",
+"5-21-0": "Enfermedades locales y\ntristeza de primera",
+"5-22-0": "¿¿Jamón gratis??",
+"5-22-1": "Pobreza masiva, disturbios,\nmuerte en general",
+"5-22-2": "Nueva glaciación",
+"5-23-0": "Los pobres gastaron\nfortunas en armas de\ndestrucción justa",
+"5-24-0": "Zombis otra vez...",
+"5-25-0": "Las turbinas eólicas sacaron\na la Tierra de su órbita",
+"5-26-0": "Invasión alienígena 2 días\ndespués de disparar todas\nlas armas contra el sol",
+"5-27-0": "La civilización, aplastada\nentre enormes\npliegues de grasa",
+"5-28-0": "El hijo único murió.\nHumanos extinguidos",
+"5-29-0": "El láser espacial deja\nciegos a todos",
+"5-30-0": "Las verduras cobran\nconciencia y devoran\na la humanidad",
+"5-31-0": "Los polos se funden,\nmucho ahogado",
+"5-32-0": "La Luna es un 81% veneno,\ntodos mueren",
+"5-33-0": "Efecto secundario de\nla vacuna: zombis",
+"5-34-0": "Nave secuestrada junto a Saturno.\nHumanidad esclavizada\npor alienígenas",
+"5-35-0": "Guerra mundial de la muerte.",
+"5-36-0": "Solución propuesta",
+"5-36-1": "LEYENDA",
+"5-37-0": "Consecuencia",
+"5-38-0": "“Quien no aprende del futuro está condenado a repetirlo.”",
+"5-39-0": "BunnyLord ha hecho muchos intentos de salvar el mundo de una muerte de edición limitada<r>3</r>, y ha tomado nota de algunos de los finales más pesados de la humanidad y de las soluciones cortas de miras que llevaron a ellos. Aquí están, en esta infografía tan lógicamente ordenada.",
+"5-40-0": "El camino recorrido",
+
+# --- La promesa ---
+"6-1-0": "LA PROMESA\nDE BUNNYLORD\nPARA TI",
+"6-2-0": "<i>Matar el crimen</i> en toda su odiosa cara",
+"6-3-0": "Reducir el puñeteo <i>ilegal</i> de tejones<r>7</r>",
+"6-4-0": "Que la economía deje de ser una <i>mierda</i><r>13</r>",
+"6-5-0": "<i>Plantar</i> más árboles",
+"6-6-0": "<i>Arbolar</i> más plantas",
+"6-7-0": "Que todos sepan lo <i>elegante</i><r>3</r><i> fantástico</i><r>9</r> que soy",
+"6-8-0": dict(text="El\nmanifiesto", dx=48),
+
+# --- El club ---
+"7-1-0": "Al principio se llamaba Willis. Steve fue nuestro personaje de pruebas y el primero en grabar su voz; y aunque su recarga no es la más elegante, sigue siendo el más mejor.",
+"7-2-0": "Al llegar a la época que solo puede llamarse el presente no-futuro actual, BunnyLord tuvo que formar una misteriosa<r>3</r> iniciativa contra el crimen.",
+"7-3-0": "Claro que nadie había oído hablar de él, así que nadie quería unirse al equipo. Necesitaba un no-héroe chusma y vago de verdad, dispuesto a matar gente casi por cualquier razón: ese brillante no-héroe fue el cabeza hueca<r>13</r> de Steve.",
+"7-4-0": "Con su nuevo mejor amigo y jefe de campaña a su lado, no tardaron en unírsele otros pringados de mierda<r>9</r> para formar el club más mejor y más divertidísimo de la historia.",
+"7-5-0": "Pero estos no-héroes tienen más de lo que parece; por ejemplo, la cara de Steve. Es un pasamontañas, no una barba. Sí que tiene barba debajo del pasamontañas, pero no se ve. ¡¿Quién lo iba a decir?!",
+"7-6-0": "Steve con el\npasamontañas.",
+"7-7-0": "Steve sin el\npasamontañas.",
+"7-8-0": "Cletus es un hombre con un problema de nacionalidad: era estadounidense y decidió que era escocés. Poco después se dio cuenta de que es británico y finge ser escocés.",
+"7-9-0": "Un español hipersexualizado con mallas de licra. A Jesús le gusta acompañar sus asesinatos con unos golpes de cadera imparables.",
+"7-10-0": "Lo mejorcito del sureste de Londres. Stanley guarda todas sus cosas en su afro molón; de hecho, allí arriba no hay mucho afro: casi todo son cargadores de uzi y cosas afiladas.",
+"7-11-0": "Un fracasado viejo y solitario. Ronald se viste con ropa patriótica para disfrazar su asesinar positivo de justicia brillante. Que no te engañe la capa: no vuela ni de broma.",
+"7-12-0": "STEVE",
+"7-12-1": "CLETUS",
+"7-13-0": "JESÚS",
+"7-14-0": "STANLEY",
+"7-15-0": "RONALD",
+"7-16-0": "Contable y sabia galesa titulada. A Samantha le encanta pasar su tiempo libre desahogándose a base de matar sin piedad.",
+"7-17-0": "El único del norte del club. Mike es un hombre sencillo con necesidades sencillas: apuñalar a gente y volarles también su linda cara.",
+"7-18-0": "Un caballero con clase, de asesinato ruidoso e implacable y fumador empedernido. Las probabilidades de que Clive sea tu padre son bastante altas, igual que las de que tenga cáncer de pulmón.",
+"7-19-0": "La macarra anglovietnamita más borde de Deptford. Con Kimmy no se juega, porque tiene una uzi y una katana. Y las dos te pueden matar en plan, superfuerte.",
+"7-20-0": "SAMANTHA",
+"7-21-0": "MIKE",
+"7-22-0": "CLIVE",
+"7-23-0": "KIMMY",
+
+"7-45-0": "Los «no tan» héroes",
+
+# --- Prototipo ---
+"8-1-0": "Not a Hero nació como un prototipo mediocre<r>10</r> en 2012 llamado UR NOT A HERO. Al ver su potencial para cautivar a los votantes de todas partes, decidimos adaptarlo para difundir el mensaje de amor de BunnyLord y su lucha a dedazos<r>11</r> contra el crimen. Primero tuvo que pasar por cambios drásticos, pero estuvimos encantados de conservar algunas partes y trabajar con ellas.",
+"8-2-0": "La mecánica de coberturas era sexy<r>9</r> sin paliativos<r>19</r>, y Clive era totalmente<r>19</r> precioso<r>3</r>, así que se quedaron. Pero la elegante<r>3</r> mecánica de coberturas no quedaba del todo clara en un mundo 2D, y las puertas no tenían ni pizca de sentido; ni siquiera en la mierda<r>9</r> de la tercera dimensión.",
+"8-3-0": "Aun así, los problemas cutres<r>9</r> necesitan soluciones alucinantes<r>28</r>, y por suerte conocíamos a unos pringados<r>22</r> revientaperspectivas<r>11</r> que querían ayudar...",
+"8-8-0": "UN VIDEOJUEGO\nPARA INFORMAR\nA VOTANTES\nIGNORANTES",
+"8-14-0": dict(text="El\nprototipo", dx=80),
+
+# --- ISO-SLANT ---
+"9-1-0": "OS PRESENTAMOS\nISO-SLANT",
+"9-2-0": "La tecnología de ayer...\n                              ¡mañana!",
+"9-3-0": "Cómo encontramos la paz a<i> 18 grados...</i>",
+"9-4-0": "En ISO-Slant™ combinamos 25 años de investigación interna sobre la aprehensión visual con nuestro motor de efectos patentado para crear una perspectiva completamente distinta: las 2¼D.",
+"9-4-1": "Nuestra tecnología patentada de inclinación de 18 grados<z 5.8><b>©</b></z> permite al consumidor mirar casi directamente a otro mundo con un ángulo elegantemente torcido. Así se consigue más profundidad y claridad en tus proyectos sin sacrificar esa estética 2D pixelada tan actual que los jugadores claramente prefieren antes que el 3D o la RV.",
+"9-5-0": "La búsqueda de las 2¼D es un empeño académico e industrial bien documentado, que trae de cabeza tanto a premios nobel como a los mejores diseñadores de videojuegos. Charles Hurst, director ejecutivo de ISO-Slant, es optimista sobre el futuro:",
+"9-6-0": "Aprendiendo de este incidente, rebajamos los niveles de cubismo para crear el <b>Tri-Tile</b>. Pero quedaba ridículo, y eso es lo último que quieres en un shooter político tan serio como Not A Hero.",
+"9-8-0": "Haciendo overclock al procesador de tu ordenador e inyectando el motor ISO-Slant en el agujero de tu máquina, se crea un mundo 4D que, mediante un complejo proceso, se comprime en un plugin de 1/4D. Esto, combinado con nuestro motor 2D y ajustado a un ángulo de 18°, era la solución perfecta, pero las cosas podrían haber sido muy distintas...",
+"9-10-0": "Fue entonces cuando descubrimos el <b>ISO-Slaaaaaant</b>. Pero su profundidad infinita provocó una pequeña guerra en algún lugar de 1836, así que tuvimos que quitar 5 aes para crear...",
+"9-11-0": "“No ha sido fácil mantener esta tecnología en secreto durante 25 años. Me honra ser quien anuncie la nueva perspectiva que cambiará para siempre la forma de trabajar de los videojuegos y el cine”",
+"9-12-0": "Charles Hurst, director ejecutivo",
+"9-13-0": "Para concertar una demostración\nde la tecnología ISO-Slant en su oficina",
+"9-14-0": "<w>llame al: </w>+44 0208 692 0900",
+"9-15-0": "Para consultas de prensa, contacte con:",
+"9-17-0": "Para tener a todos al día de nuestros\navances, usamos una nueva red\nsocial llamada «Twitter».",
+"9-18-0": "Lea nuestros «tuits» en",
+"9-25-0": "La revelación",
+
+# --- ISO-NO-PUEDO ---
+"10-0-0": "Unas palabras de John,\nnuestro carnoso<r>3</r> estupendo<r>9</r> director creativo/programador:",
+"10-1-0": "“ISO-Slant usa casillas que no son cuadradas. Eso lo jode todo, porque todo el editor del juego se basa en construir las cosas con cuadrados. No con unos paralelogramitos jodidos.",
+"10-2-0": "“Menos mal que a nuestro artista Jake se le da bien dibujar, que si no, sería un tío cualquiera que me jodió el flujo de trabajo.",
+"10-3-0": "“En resumen, significa que necesitas MONTONES de casillas más para dibujar lo que quieres, porque siempre tienes que tener en cuenta que algunas casillas deben solaparse para que se vean bien.”",
+"10-4-0": "Como aprendimos del viaje de BunnyLord por el tiempo y el espacio, el espacio y el tiempo, el espacio-tiempo y también el tiempo-espacio, la solución perfecta<r>9</r> nunca llega sin una consecuencia espantosa<r>24</r>. Tuvimos que adaptar el mundo 2D a un mundo de 2¼D sin salirnos de una cuadrícula de 30×30 píxeles y de las leyes de la física del quinto mundo.",
+"10-5-0": "Las capas eran un problema, que resolvimos añadiendo más y más casillas a nuestro editor de niveles de última generación. También queríamos hacer cosas elegantes de cojones para darle al juego más profundidad visual, y hacer que las cosas giraran (algo nada sencillo) fue una forma de lograrlo.",
+"10-6-0": "Tras planificar los objetos en un 2D sin inspiración<r>26</r>, igual que en el proceso de ISO-Slantificación, los recreamos de forma casi inútil en un 3D travieso<r>3</r>. Con una cámara girada para que se apreciara el glorioso ángulo ISO, a los objetos se les invitó a cenar y se exportaron a una brillante<r>10</r> hoja de sprites. Al plantarlos encima de nuestro mundo de 2,25D se completaba el proceso.",
+"10-7-0": "ISO-NO-PUEDO",
+"10-8-0": "La «no tan» revelación",
+"10-9-0": "Concepto",
+"10-10-0": "Pasado a 3D",
+"10-11-0": "Comprimido a 2<n>¼</n>D",
+"10-12-0": "En un motor de primera",
+
+# --- Vodkaville ---
+"11-10-0": dict(text="DIRIGIDA POR BOGDAN NABATOV", cover=True, align="right"),
+"12-1-0": "Población: 13.000\nColor: más o menos <c #ee2a59>#ed2558</c>\nTasa de criminalidad: 56%",
+"12-3-0": "Vodkaville es el distrito industrial de la Ciudad, formado casi por completo por almacenes y fábricas. Lo preside Bogdan Nabatov, gerente de la Compañía de Transportes y Extorsión de Bogdan.",
+"12-4-0": "El objetivo principal de Bunnylord en Vodkaville es acabar con los negocios ilegales de Bogdan, montar una buena base de campaña ganándose a la población con unos cuantos actos alucinantemente heroicos y asesinar a Bogdan por aquello que pasó con la tarta.",
+
+# --- Bredrin Park ---
+"15-10-0": dict(text="OCUPADO\nILEGALMENTE\nPOR UPGRAYDD", cover=True),
+"16-0-0": "Población: 36.000\nColor: algo así como <c #6dc17b>#14f58c</c>\nTasa de criminalidad: 95%",
+"16-2-0": "Inspirado en el sur de Londres. Es el distrito más castigado de la Ciudad, inundado de crimen de drogas y drogas criminales. Bunnylord puede pensar que las drogas son 4 sabores distintos de superexcelente, pero a los votantes no les gustan las drogas.",
+"16-3-0": "Así que Bunnylord tiene que cerrar el negocio de drogas de Upgraydd, eliminar a los camellos y ganarse a la comunidad desde la base. Seguramente con unos carteles mediocres.",
+
+# --- Sushi Central ---
+"19-13-0": dict(text="PROPIEDAD\nDE AKEMI\nUNAGI", cover=True),
+"20-0-0": "Población: 47.000\nColor: seguramente sobre <c #86171e>#14f58c</c>\nTasa de criminalidad: 43%",
+"20-2-0": "Sushi Central es el distrito de estereotipos panasiáticos de la Ciudad. Lo preside Akemi Unagi, famosa chef de sushi y despiadada jefa de una banda yakuza-tríada.",
+"20-3-0": "El objetivo de Bunnylord en este distrito es deshonrar a Akemi, cerrar su negocio de sushi y matarla hasta la muerte en un heroico duelo de katanas.",
+
+# --- Cosas viejas ---
+"23-2-0": "COSAS VIEJAS",
+"23-3-0": "Lo que se cortó",
+"23-4-0": "Algunos sprites\nde prototipo",
+"23-5-0": "Las primeras\nsesiones informativas\nincluían estas joyas.",
+"23-10-0": "Llevar Not A Hero a su estado actual costó mucho trastear y fundirse buena parte de los fondos de explotación de desarrolladores de Fork Parker. Aquí tenéis algunos personajes de prototipo y descartados, además de un intento anterior de sesiones informativas y unos vehículos pasables<r>26</r>.",
+"23-11-0": "La\nSamantha\noriginal",
+"23-13-0": "Era un\nrollo",
+
+# --- Glosario (las listas se quedan en inglés) ---
+"24-16-0": "VOCABUGLOSARIO",
+"24-16-1": "El idiolecto",
+"24-17-0": "Cuando BunnyLord te ilumina con su sabiduría infinita, nunca sabes si la siguiente palabra será espléndida<r>9</r> o una tontería.<r>5</r> Quizá esta guía de referencia te ayude. (Las listas son las del inglés original.)",
+
+# --- Contraportada ---
+"26-0-0": "Gracias por votar a BunnyLord.",
+"26-1-0": "Y por apoyar a los indies, preciosa criatura consciente.",
+}
+
+MERGE = [
+    dict(ids=["7-33-", "7-34-", "7-35-", "7-36-", "7-37-", "7-38-", "7-39-"], align="left",
+         base=dict(fam="myriad", w="r", it=True, size=9.0, color="#696867"),
+         text="<b><n>Normas del club:</n></b>\n<b><n>1</n></b> No se habla del club.\n<b><n>2</n></b> Se fomentan los batidos siempre.\n<b><n>3</n></b> No dibujes al club en tus cuadernos.\n<b><n>4</n></b> Lleva calcetines adecuados.\n<b><n>5</n></b> Abstente de traer pitones al local.\n<b><n>6</n></b> Solo Ronald juega a la recreativa.\n<b><n>7</n></b> No toques al gato.\n<b><n>8</n></b> Niños con correa o fuera.\n<b><n>9</n></b> Nada de perros de menos de 1 m."),
+    # portada: título en bandera derecha con los números rojos dentro
+    dict(ids=["1-1-", "1-3-", "1-4-"], align="right",
+         text="EL VIAJE\nPARA CREAR\nLA PIEZA DE\nPROPAGANDA\nPOLÍTICA MÁS\nCONSUMADAMENTE\nELEGANTE-<r>3</r>\nFANTÁSTICA<r>9</r>\nQUE\nPROBABLEMENTE\nHAYA EXISTIDO\nJAMÁS"),
+    dict(ids=["9-7-"], align="justify",
+         text="<b>Omniscislant</b> fue uno de los primeros experimentos, en el que todas las caras de todo son visibles a la vez. Provocó un par de muertes, y un probador ascendió a un ser superior al escapar de la limitada y torpe mente humana."),
+    dict(ids=["9-9-"], align="justify",
+         text="<b>ISO-Slant</b>, la máxima expresión del inclinismo isométrico. El equipo lo celebró, porque las muertes de nuestros probadores y su ascensión a megaseres no habían sido en vano. Teníamos lo que necesitábamos para crear una pieza de marketing político. Qué gran causa por la que morir.",),
+    dict(ids=["7-40-"], align="left", dy=14,
+         text="EL CLUB DE\n<z 83.0><b><c #ed1a77>BUNNY</c></b></z>\n<z 83.0><b><c #ed1a77>LORD</c></b></z>"),
+    dict(ids=["23-6-", "23-7-", "23-8-", "23-9-"], align="right",
+         text="Versiones anteriores\ndel helicóptero\ny de los vehículos\nde campaña"),
+]

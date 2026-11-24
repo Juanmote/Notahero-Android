@@ -111,11 +111,107 @@ static int lazy_on(void) {
     return lazy_state;
 }
 
+/* ---------------- caché de texturas entre cargas (v0.22)
+ * Al cambiar de pantalla el juego destruye sus imágenes (glDeleteTextures) y al cargar la siguiente vuelve a
+ * descomprimirlas y a subirlas a la GPU, aunque sean las mismas (personajes, interfaz, decorados del barrio).
+ * Ahora, cuando el juego borra la textura de una imagen de Assets.dat, no se borra: se guarda por su número de
+ * imagen. Si luego se vuelve a subir esa misma imagen (mismo número y tamaño), se reutiliza la textura y se hace
+ * todo lo demás igual que el original (máscara de colisiones, nombre, parámetros, liberar los píxeles); solo se
+ * ahorra el glTexImage2D. Hasta NAH_TEXCACHE_MB megas (256 de serie); al pasarse, se borra de verdad. */
+#define TEXMAP_MAX (1 << 20)
+#define IDS_MAX 32768
+static uint32_t *tex_img;      /* textura -> (número de imagen + 1) si es de una imagen de archivo */
+static uint32_t *tex_bytes;    /* textura -> bytes en la GPU */
+static GLuint_ *cache_by_id;   /* número de imagen -> textura guardada (0 = ninguna) */
+static int cache_state = -1;
+static uint64_t cache_bytes, cache_cap, cache_hits, cache_miss, cache_kept, cache_real_del;
+
+static int cache_on(void) {
+    if (cache_state >= 0) return cache_state;
+    gl_syms();
+    const char *e = getenv("NAH_TEXCACHE_MB");
+    long mb = e ? atol(e) : 256;
+    cache_cap = (uint64_t)(mb > 0 ? mb : 0) << 20;
+    cache_state = cache_cap && h_bind && h_del && h_gen && h_texparam;
+    if (cache_state) {
+        tex_img = calloc(TEXMAP_MAX, sizeof *tex_img);
+        tex_bytes = calloc(TEXMAP_MAX, sizeof *tex_bytes);
+        cache_by_id = calloc(IDS_MAX, sizeof *cache_by_id);
+        if (!tex_img || !tex_bytes || !cache_by_id) cache_state = 0;
+    }
+    rt_log("texturas: caché entre cargas %s (%ld MB)", cache_state ? "activa" : "desactivada", mb);
+    return cache_state;
+}
+
+void nah_texcache_report(void) {
+    if (cache_state <= 0) return;
+    rt_log("texturas: caché %llu reutilizadas, %llu subidas, %llu guardadas (%llu MB), %llu borradas de verdad",
+           (unsigned long long)cache_hits, (unsigned long long)cache_miss, (unsigned long long)cache_kept,
+           (unsigned long long)(cache_bytes >> 20), (unsigned long long)cache_real_del);
+}
+
+/* misma máscara de colisiones que el original: palabra de 32 bits por cada 32 píxeles, bit = alfa != 0 */
+static uint32_t *make_mask(const unsigned char *px, int n) {
+    int words = n > 0 ? (n + 31) / 32 : 0;
+    uint32_t *mask = malloc((size_t)words * 4 + (words ? 0 : 4));
+    if (mask) {
+        for (int k = 0; k < words; k++) {
+            uint32_t m = 0;
+            int i0 = k * 32, i1 = i0 + 32 > n ? n : i0 + 32;
+            for (int i = i0; i < i1; i++) if (px[4 * (size_t)i + 3]) m |= 1u << (i - i0);
+            mask[k] = m;
+        }
+    }
+    return mask;
+}
+
+/* intenta subir la imagen reutilizando una textura guardada; 1 si lo ha hecho */
+static int upload_from_cache(Cpu *c, uint64_t im, uint64_t data) {
+    uint16_t flags = LD16(im + 2);
+    if (!(flags & 2)) return 0;                    /* solo imágenes de Assets.dat */
+    unsigned id = LD16(im);
+    if (id >= IDS_MAX) return 0;
+    int w = (int16_t)LD16(im + 0xc), h = (int16_t)LD16(im + 0xe);
+    GLuint_ t = cache_by_id[id];
+    if (!t || t >= TEXMAP_MAX || tex_bytes[t] != (uint32_t)w * (uint32_t)h * 4u) return 0;
+    cache_by_id[id] = 0;
+    cache_bytes -= tex_bytes[t];
+    ST64(im + 0x20, (uint64_t)(uintptr_t)make_mask((const unsigned char *)(uintptr_t)data, w * h));
+    if (LD32(0xd7e230ull) != t) { h_bind(0x0DE1, t); ST32(0xd7e230ull, t); }
+    h_texparam(0x0DE1, 0x2802, 0x812F);
+    h_texparam(0x0DE1, 0x2803, 0x812F);
+    ST32(im + 0x10, t);
+    int lin = (flags & 0x20) != 0;
+    h_texparam(0x0DE1, 0x2800, lin ? 0x2601 : 0x2600);
+    h_texparam(0x0DE1, 0x2801, lin ? 0x2601 : 0x2600);
+    if (!(LD16(im + 2) & 0x10)) { free((void *)(uintptr_t)data); ST64(im + 0x18, 0); }
+    cache_hits++;
+    (void)c;
+    return 1;
+}
+
 /* Image::upload_texture() [parte que sube] (Image *this en rdi) */
 void WR_upload_part(Cpu *c) {
     uint64_t im = c->r[7];
     uint64_t data = im ? LD64(im + 0x18) : 0;
     GLuint_ t = 0;
+    if (data && !lazy_on() && cache_on()) {
+        if (upload_from_cache(c, im, data)) { c->r[4] += 8; return; }
+        /* subida normal (la del juego) y se apunta de qué imagen es la textura */
+        uint16_t flags = LD16(im + 2);
+        unsigned id = LD16(im);
+        int w = (int16_t)LD16(im + 0xc), h = (int16_t)LD16(im + 0xe);
+        c->r[4] -= 8; ST64(c->r[4], 0);
+        F_607c90_orig(c);
+        c->r[4] += 8;
+        GLuint_ nt = LD32(im + 0x10);
+        if (nt && nt < TEXMAP_MAX) {
+            tex_img[nt] = (flags & 2) && id < IDS_MAX ? id + 1 : 0;
+            tex_bytes[nt] = (uint32_t)w * (uint32_t)h * 4u;
+        }
+        cache_miss++;
+        return;
+    }
     if (data && lazy_on()) h_gen(1, &t);
     if (!t || t >= PEND_MAX) {
         if (t) h_del(1, &t);
@@ -185,6 +281,30 @@ void X_glDeleteTextures(Cpu *c) {
     const GLuint_ *ts = (const GLuint_ *)(uintptr_t)c->r[6];
     gl_syms();
     if (pend && ts) for (int i = 0; i < n; i++) if (ts[i] && ts[i] < PEND_MAX) pend[ts[i]] = 0;
+    if (cache_state > 0 && ts && n > 0) {
+        /* las texturas de imágenes de archivo se guardan en vez de borrarse (si caben) */
+        GLuint_ keep[64];
+        GLuint_ *real = n <= 64 ? keep : malloc((size_t)n * sizeof *real);
+        int nr = 0;
+        for (int i = 0; i < n; i++) {
+            GLuint_ t = ts[i];
+            if (t && t < TEXMAP_MAX && tex_img[t]) {
+                unsigned id = tex_img[t] - 1;
+                tex_img[t] = 0;
+                if (!cache_by_id[id] && cache_bytes + tex_bytes[t] <= cache_cap) {
+                    cache_by_id[id] = t;
+                    cache_bytes += tex_bytes[t];
+                    cache_kept++;
+                    continue;
+                }
+            }
+            if (real) real[nr++] = t;
+            else h_del(1, &t);
+        }
+        if (real && nr) { h_del(nr, real); cache_real_del += nr; }
+        if (real && real != keep) free(real);
+        return;
+    }
     h_del(n, ts);
 }
 
@@ -482,6 +602,7 @@ void nah_load_prof(int on) {
     } else if (prof_busy) {
         nah_prof_stop();
         nah_prof_report("carga del nivel");
+        nah_texcache_report();
         prof_busy = 0;
     }
 }
