@@ -4,7 +4,7 @@ Port nativo de **Not a Hero** (Roll7) para Android: el ejecutable de Linux de St
 
 ## Qué necesitas
 - La versión de **Linux de Steam** del juego (Not a Hero). Copia el contenido de la carpeta del juego en `/sdcard/NotAHero/` (tiene que quedar `Assets.dat` dentro).
-- Android 7 o superior, 64 bits (arm64-v8a).
+- Android 10 o superior, 64 bits (arm64-v8a).
 - Opcional: los PDF del **cómic** y del **libro de arte** de la edición especial, para verlos desde el launcher.
 
 ## Instalación
